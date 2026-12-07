@@ -1,0 +1,11 @@
+# GymGenie — .gitignore Additions
+
+# Environment secrets
+.env
+
+# Hive local cache
+.hive/
+
+# Generated files (tracked via build_runner)
+*.g.dart
+*.freezed.dart

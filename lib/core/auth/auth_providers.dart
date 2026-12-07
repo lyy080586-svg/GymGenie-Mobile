@@ -1,0 +1,189 @@
+/// GymGenie — Auth Providers (Riverpod DI)
+///
+/// Wires up the auth layer using Riverpod:
+/// - [authServiceProvider]: provides [AuthService]
+/// - [authStateProvider]: reactive auth state notifier
+/// - [authStreamProvider]: raw Supabase auth state stream
+library;
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' as sb;
+
+import 'package:gym_genie/core/network/api_response.dart';
+import 'package:gym_genie/core/services/auth_service.dart';
+import 'package:gym_genie/core/services/supabase_client_provider.dart';
+
+// ── Service Provider ────────────────────────────────────────────────────
+
+/// Provides the [AuthService] implementation.
+final authServiceProvider = Provider<AuthService>(
+  (ref) => AuthServiceImpl(
+    ref.watch(supabaseAuthProvider),
+    ref.watch(supabaseClientProvider).functions,
+  ),
+);
+
+// ── Auth State Stream ───────────────────────────────────────────────────
+
+/// Streams raw Supabase auth state changes.
+final authStreamProvider = StreamProvider<sb.AuthState>(
+  (ref) => ref.watch(authServiceProvider).authStateChanges,
+);
+
+// ── Auth State Notifier ─────────────────────────────────────────────────
+
+/// Represents the current authentication status.
+enum AuthStatus {
+  /// Initial state — checking for existing session.
+  loading,
+
+  /// A Supabase authentication session is present.
+  authenticated,
+
+  /// User is not authenticated.
+  unauthenticated,
+}
+
+/// Holds the current auth state including status, user, and session.
+class AppAuthState {
+  const AppAuthState({
+    required this.status,
+    this.user,
+    this.session,
+    this.errorMessage,
+  });
+
+  final AuthStatus status;
+  final sb.User? user;
+  final sb.Session? session;
+  final String? errorMessage;
+
+  /// Whether the user is fully registered (not anonymous).
+  bool get isRegistered =>
+      status == AuthStatus.authenticated && !(user?.isAnonymous ?? true);
+
+  /// Whether the user must change their password on first login.
+  /// Authoritatively governed by appMetadata; userMetadata is secondary.
+  bool get mustChangePassword =>
+      (user?.appMetadata['must_change_password'] == true) ||
+      (user?.userMetadata?['must_change_password'] == true);
+
+  AppAuthState copyWith({
+    AuthStatus? status,
+    sb.User? user,
+    sb.Session? session,
+    String? errorMessage,
+  }) {
+    return AppAuthState(
+      status: status ?? this.status,
+      user: user ?? this.user,
+      session: session ?? this.session,
+      errorMessage: errorMessage ?? this.errorMessage,
+    );
+  }
+}
+
+/// Manages authentication state and exposes actions for the UI.
+class AuthNotifier extends StateNotifier<AppAuthState> {
+  AuthNotifier(this._authService)
+      : super(const AppAuthState(status: AuthStatus.loading)) {
+    _init();
+  }
+
+  final AuthService _authService;
+
+  /// Check for an existing session on startup.
+  void _init() {
+    final session = _authService.currentSession;
+    if (session != null) {
+      state = AppAuthState(
+        status: AuthStatus.authenticated,
+        user: _authService.currentUser,
+        session: session,
+      );
+    } else {
+      state = const AppAuthState(status: AuthStatus.unauthenticated);
+    }
+
+    // Listen for auth state changes.
+    _authService.authStateChanges.listen((event) {
+      final session = event.session;
+      if (session != null) {
+        state = AppAuthState(
+          status: AuthStatus.authenticated,
+          user: session.user,
+          session: session,
+        );
+      } else {
+        state = const AppAuthState(status: AuthStatus.unauthenticated);
+      }
+    });
+  }
+
+  /// Sign in with email and password.
+  Future<void> signIn({
+    required String email,
+    required String password,
+  }) async {
+    state = state.copyWith(status: AuthStatus.loading, errorMessage: null);
+    final result = await _authService.signIn(
+      email: email,
+      password: password,
+    );
+    switch (result) {
+      case ApiSuccess(:final data):
+        state = AppAuthState(
+          status: AuthStatus.authenticated,
+          user: data,
+          session: _authService.currentSession,
+        );
+      case ApiFailure(:final exception):
+        state = AppAuthState(
+          status: AuthStatus.unauthenticated,
+          errorMessage: exception.message,
+        );
+    }
+  }
+
+  /// Sign out the current user.
+  Future<void> signOut() async {
+    await _authService.signOut();
+    state = const AppAuthState(status: AuthStatus.unauthenticated);
+  }
+
+  /// Change password by securely verifying current password before updating.
+  Future<ApiResponse<void>> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    return _authService.changePassword(
+      currentPassword: currentPassword,
+      newPassword: newPassword,
+    );
+  }
+
+  /// Update password directly (e.g. recovery / reset flow).
+  Future<ApiResponse<void>> updatePassword({
+    required String newPassword,
+  }) async {
+    return _authService.updatePassword(
+      newPassword: newPassword,
+    );
+  }
+
+  /// Request password reset email.
+  Future<ApiResponse<void>> resetPasswordForEmail({
+    required String email,
+    String? redirectTo,
+  }) async {
+    return _authService.resetPasswordForEmail(
+      email: email,
+      redirectTo: redirectTo,
+    );
+  }
+}
+
+/// Provides the [AuthNotifier] and its [AppAuthState].
+final authNotifierProvider = StateNotifierProvider<AuthNotifier, AppAuthState>(
+  (ref) => AuthNotifier(ref.watch(authServiceProvider)),
+);
