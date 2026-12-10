@@ -4,6 +4,8 @@
 /// and routes the user to either [HomePage] or [LoginPage].
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -23,6 +25,7 @@ class _SplashPageState extends ConsumerState<SplashPage>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
   late final Animation<double> _fadeIn;
+  Timer? _navigationTimer;
 
   @override
   void initState() {
@@ -35,7 +38,7 @@ class _SplashPageState extends ConsumerState<SplashPage>
     _controller.forward();
 
     // Navigate after a short delay for branding.
-    Future.delayed(const Duration(seconds: 2), _navigate);
+    _navigationTimer = Timer(const Duration(seconds: 2), _navigate);
   }
 
   void _navigate() {
@@ -57,6 +60,7 @@ class _SplashPageState extends ConsumerState<SplashPage>
 
   @override
   void dispose() {
+    _navigationTimer?.cancel();
     _controller.dispose();
     super.dispose();
   }
@@ -87,7 +91,7 @@ class _SplashPageState extends ConsumerState<SplashPage>
                     borderRadius: BorderRadius.circular(AppTheme.radiusXl),
                     boxShadow: [
                       BoxShadow(
-                        color: context.tokens.primary.withOpacity(0.4),
+                        color: context.tokens.primary.withValues(alpha: 0.4),
                         blurRadius: 30,
                         spreadRadius: 5,
                       ),

@@ -243,6 +243,9 @@ class _GymGenieAppState extends ConsumerState<GymGenieApp> {
         ...GlobalMaterialLocalizations.delegates,
       ],
       initialRoute: widget.initialRoute,
+      onGenerateInitialRoutes: (initialRoute) => [
+        AppRouter.generateRoute(RouteSettings(name: initialRoute)),
+      ],
       onGenerateRoute: AppRouter.generateRoute,
     );
   }

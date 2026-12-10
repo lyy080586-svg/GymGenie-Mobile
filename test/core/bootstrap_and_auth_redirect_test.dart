@@ -203,8 +203,8 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Sign Out'), findsOneWidget);
-        await tester.tap(find.text('Sign Out'));
+        expect(find.text('Sign out'), findsOneWidget);
+        await tester.tap(find.text('Sign out'));
         await tester.pumpAndSettle();
 
         verify(() => authService.signOut()).called(1);
