@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 
@@ -62,20 +63,34 @@ class AppLocalizations {
 class AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {
   const AppLocalizationsDelegate();
 
+  static final Map<String, AppLocalizations> _cache = {};
+
   @override
   bool isSupported(Locale locale) => AppLocalizations.supportedLocales.any(
         (supported) => supported.languageCode == locale.languageCode,
       );
 
   @override
-  Future<AppLocalizations> load(Locale locale) async {
+  Future<AppLocalizations> load(Locale locale) {
     final language = isSupported(locale) ? locale.languageCode : 'en';
-    final jsonText = await rootBundle.loadString('assets/l10n/$language.json');
-    final decoded = jsonDecode(jsonText) as Map<String, dynamic>;
-    return AppLocalizations(
-      Locale(language),
-      decoded.map((key, value) => MapEntry(key, value as String)),
-    );
+    final cached = _cache[language];
+    if (cached != null) {
+      return SynchronousFuture<AppLocalizations>(cached);
+    }
+    // Use cache: false on rootBundle.loadString so CachingAssetBundle does not
+    // retain a Zone-bound Future<String> across test zones or remounts; the
+    // parsed AppLocalizations instance is cached synchronously above instead.
+    return rootBundle
+        .loadString('assets/l10n/$language.json', cache: false)
+        .then((jsonText) {
+      final decoded = jsonDecode(jsonText) as Map<String, dynamic>;
+      final localizations = AppLocalizations(
+        Locale(language),
+        decoded.map((key, value) => MapEntry(key, value as String)),
+      );
+      _cache[language] = localizations;
+      return localizations;
+    });
   }
 
   @override
