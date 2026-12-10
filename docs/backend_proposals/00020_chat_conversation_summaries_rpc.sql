@@ -1,12 +1,18 @@
 -- ============================================================================
--- PROPOSED Migration: 00019_chat_conversation_summaries_rpc.sql
--- Status: PROPOSAL ONLY — Requires 00018_chat_management_deletion_and_blocking_corrected.sql
+-- PROPOSED Migration: 00020_chat_conversation_summaries_rpc.sql
+-- (Previously numbered 00019_chat_conversation_summaries_rpc.sql; renumbered
+--  to 00020 because 00018 is already applied and 00019 is now the forward
+--  moderation & realtime hardening migration on top of 00018.)
+--
+-- Status: PROPOSAL ONLY — Safe to run on top of applied 00018 + 00019, and
+--         continues to work even if 00019_rollback.sql is executed because
+--         00019_rollback.sql preserves all 00018 tables and columns.
 --
 -- Purpose:
---   Replaces the 3*N per-conversation N+1 query storm in Mobile (and optionally Web)
---   with a single set-based RPC returning each visible conversation's metadata,
---   latest visible message (respecting per-user cleared_at and delete-for-me),
---   and accurate unread count.
+--   Replaces the 3*N per-conversation N+1 query storm in Mobile (and optionally
+--   Web) with a single set-based RPC returning each visible conversation's
+--   metadata, latest visible message (respecting per-user cleared_at and
+--   delete-for-me), and accurate unread count.
 --
 -- Security Model:
 --   SECURITY INVOKER — executes with the caller's privileges so all RLS policies
@@ -29,7 +35,7 @@ RETURNS TABLE (
   last_message_content TEXT,
   last_message_created_at TIMESTAMPTZ,
   last_message_is_deleted_for_all BOOLEAN,
-  unread_count BIGINT
+  unread_count INTEGER
 )
 LANGUAGE plpgsql
 STABLE
@@ -88,7 +94,7 @@ BEGIN
     LIMIT 1
   ) lm ON TRUE
   LEFT JOIN LATERAL (
-    SELECT COUNT(*)::BIGINT AS unread_total
+    SELECT COUNT(*)::INTEGER AS unread_total
     FROM public.messages m
     WHERE m.conversation_id = c.id
       AND m.sender_id <> _caller

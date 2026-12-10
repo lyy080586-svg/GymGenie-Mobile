@@ -1,29 +1,42 @@
 -- ============================================================================
--- PROPOSED Migration: 00018_chat_management_deletion_and_blocking_corrected.sql
+-- PROPOSED Migration: 00019_chat_moderation_and_realtime_hardening.sql
 -- Status: PROPOSAL ONLY — DO NOT APPLY TO PRODUCTION WITHOUT STAGING SIGN-OFF
 --
--- Corrects four defects found in the draft 00018 migration:
---   1. Adds an anti-probing auth.uid() guard to public.is_blocked_between()
---      so authenticated callers cannot probe block status between third parties.
---   2. Integrates public.is_blocked_between() into public.can_communicate()
---      (and adds an explicit blocked-pair message in create_direct_conversation)
---      so blocked users cannot appear in discoverable_profiles or open direct chats.
---   3. Sets REPLICA IDENTITY FULL on BOTH public.messages and public.conversations
---      so Realtime UPDATE payloads carry oldRecord.name cleanly.
---   4. Adds public.message_user_deletions to supabase_realtime publication
---      (in addition to messages, conversations, and conversation_members) so
---      live "Delete for me" events actually reach Mobile and Web clients.
+-- Purpose:
+--   Safe, idempotent forward migration designed to run on top of the already-
+--   applied 00018_chat_management_deletion_and_blocking.sql migration.
+--   Preserves 100% of existing rows in user_blocks, message_user_deletions,
+--   conversation_user_deletions, and messages, and can be re-run safely.
 --
--- Also hardens function ownership (OWNER TO postgres) for all SECURITY DEFINER
--- functions introduced or replaced in this migration.
+-- Resolves all four confirmed gaps in the applied 00018 migration:
+--   1. block_enforced -> TRUE:
+--      Integrates public.is_blocked_between() into public.can_communicate()
+--      and public.create_direct_conversation(), and hardens messages_insert
+--      to check both conversation_members and canonical conversations.direct_user_pair.
+--   2. block_check_guarded -> TRUE:
+--      Adds an anti-probing auth.uid() guard to public.is_blocked_between()
+--      so authenticated callers cannot probe block status between third parties.
+--   3. deletions_realtime -> TRUE:
+--      Idempotently adds public.message_user_deletions (and ensures messages,
+--      conversations, and conversation_members) to supabase_realtime publication.
+--   4. conversations_full_identity -> TRUE:
+--      Sets REPLICA IDENTITY FULL on public.conversations (and ensures it on
+--      public.messages) so Realtime UPDATE payloads carry oldRecord.name cleanly.
+--
+-- Also aligns the three 00018 tables and all replaced functions with the
+-- 00008 / 00010 / 00011 / 00017 conventions (OWNER TO postgres, AS RESTRICTIVE
+-- active-user guards, TO authenticated policies, explicit UPDATE WITH CHECK,
+-- service_role grants, NULL guards, and PostgREST schema cache reload).
 -- ============================================================================
 
 BEGIN;
 
 -- ============================================================================
--- 1. Table: public.user_blocks (Directional User Blocking)
+-- 1. Non-Destructive 00018 Table, Column, Index & Policy Hardening
+--    (Preserves all existing rows; creates missing 00018 objects if absent.)
 -- ============================================================================
 
+-- 1.1 public.user_blocks
 CREATE TABLE IF NOT EXISTS public.user_blocks (
   blocker_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
   blocked_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
@@ -78,117 +91,13 @@ REVOKE ALL ON TABLE public.user_blocks FROM anon, PUBLIC;
 GRANT SELECT, INSERT, DELETE ON TABLE public.user_blocks TO authenticated;
 GRANT ALL ON TABLE public.user_blocks TO service_role;
 
--- Helper: Check if communication is blocked in either direction between two users.
--- ANTI-PROBING GUARD: Authenticated callers may only query pairs that include auth.uid().
-CREATE OR REPLACE FUNCTION public.is_blocked_between(
-  p_user_a UUID,
-  p_user_b UUID
-)
-RETURNS BOOLEAN
-LANGUAGE plpgsql
-SECURITY DEFINER
-STABLE
-SET search_path = pg_catalog, public
-AS $$
-BEGIN
-  IF p_user_a IS NULL OR p_user_b IS NULL THEN
-    RETURN FALSE;
-  END IF;
-
-  IF auth.uid() IS NOT NULL AND auth.uid() <> p_user_a AND auth.uid() <> p_user_b THEN
-    RAISE EXCEPTION 'Access denied: cannot probe block status between other users'
-      USING ERRCODE = '42501';
-  END IF;
-
-  RETURN EXISTS (
-    SELECT 1
-    FROM public.user_blocks
-    WHERE (blocker_id = p_user_a AND blocked_id = p_user_b)
-       OR (blocker_id = p_user_b AND blocked_id = p_user_a)
-  );
-END;
-$$;
-
-ALTER FUNCTION public.is_blocked_between(UUID, UUID) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.is_blocked_between(UUID, UUID) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.is_blocked_between(UUID, UUID) TO authenticated, service_role;
-
--- RPC: Block a user
-CREATE OR REPLACE FUNCTION public.block_user(
-  p_target_user_id UUID
-)
-RETURNS BOOLEAN
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = pg_catalog, public
-AS $$
-DECLARE
-  _caller UUID := auth.uid();
-BEGIN
-  IF _caller IS NULL THEN
-    RAISE EXCEPTION 'Not authenticated' USING ERRCODE = '28000';
-  END IF;
-
-  IF NOT public.is_active_user() THEN
-    RAISE EXCEPTION 'User account is inactive' USING ERRCODE = '42501';
-  END IF;
-
-  IF p_target_user_id IS NULL OR _caller = p_target_user_id THEN
-    RAISE EXCEPTION 'Cannot block yourself or null user' USING ERRCODE = '22023';
-  END IF;
-
-  INSERT INTO public.user_blocks (blocker_id, blocked_id)
-  VALUES (_caller, p_target_user_id)
-  ON CONFLICT (blocker_id, blocked_id) DO NOTHING;
-
-  RETURN TRUE;
-END;
-$$;
-
-ALTER FUNCTION public.block_user(UUID) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.block_user(UUID) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.block_user(UUID) TO authenticated, service_role;
-
--- RPC: Unblock a user
-CREATE OR REPLACE FUNCTION public.unblock_user(
-  p_target_user_id UUID
-)
-RETURNS BOOLEAN
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = pg_catalog, public
-AS $$
-DECLARE
-  _caller UUID := auth.uid();
-BEGIN
-  IF _caller IS NULL THEN
-    RAISE EXCEPTION 'Not authenticated' USING ERRCODE = '28000';
-  END IF;
-
-  IF NOT public.is_active_user() THEN
-    RAISE EXCEPTION 'User account is inactive' USING ERRCODE = '42501';
-  END IF;
-
-  DELETE FROM public.user_blocks
-  WHERE blocker_id = _caller AND blocked_id = p_target_user_id;
-
-  RETURN TRUE;
-END;
-$$;
-
-ALTER FUNCTION public.unblock_user(UUID) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.unblock_user(UUID) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.unblock_user(UUID) TO authenticated, service_role;
-
--- ============================================================================
--- 2. Message Deletion Capabilities
--- ============================================================================
-
+-- 1.2 public.messages soft-delete columns (idempotent; keeps all existing values)
 ALTER TABLE public.messages
   ADD COLUMN IF NOT EXISTS is_deleted_for_all BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE public.messages
   ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
 
+-- 1.3 public.message_user_deletions
 CREATE TABLE IF NOT EXISTS public.message_user_deletions (
   message_id UUID NOT NULL REFERENCES public.messages(id) ON DELETE CASCADE,
   user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
@@ -232,7 +141,172 @@ REVOKE ALL ON TABLE public.message_user_deletions FROM anon, PUBLIC;
 GRANT SELECT, INSERT ON TABLE public.message_user_deletions TO authenticated;
 GRANT ALL ON TABLE public.message_user_deletions TO service_role;
 
--- RPC: Delete message for me
+-- 1.4 public.conversation_user_deletions
+CREATE TABLE IF NOT EXISTS public.conversation_user_deletions (
+  conversation_id UUID NOT NULL REFERENCES public.conversations(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  cleared_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (conversation_id, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_conv_user_del_user
+  ON public.conversation_user_deletions(user_id);
+
+ALTER TABLE public.conversation_user_deletions OWNER TO postgres;
+ALTER TABLE public.conversation_user_deletions ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "conversation_user_deletions_active_user_guard" ON public.conversation_user_deletions;
+CREATE POLICY "conversation_user_deletions_active_user_guard" ON public.conversation_user_deletions
+  AS RESTRICTIVE
+  FOR ALL
+  TO authenticated
+  USING (public.is_active_user())
+  WITH CHECK (public.is_active_user());
+
+DROP POLICY IF EXISTS conversation_user_deletions_select ON public.conversation_user_deletions;
+CREATE POLICY conversation_user_deletions_select ON public.conversation_user_deletions
+  FOR SELECT
+  TO authenticated
+  USING (
+    public.is_active_user()
+    AND auth.uid() = user_id
+  );
+
+DROP POLICY IF EXISTS conversation_user_deletions_insert ON public.conversation_user_deletions;
+CREATE POLICY conversation_user_deletions_insert ON public.conversation_user_deletions
+  FOR INSERT
+  TO authenticated
+  WITH CHECK (
+    public.is_active_user()
+    AND auth.uid() = user_id
+  );
+
+DROP POLICY IF EXISTS conversation_user_deletions_update ON public.conversation_user_deletions;
+CREATE POLICY conversation_user_deletions_update ON public.conversation_user_deletions
+  FOR UPDATE
+  TO authenticated
+  USING (
+    public.is_active_user()
+    AND auth.uid() = user_id
+  )
+  WITH CHECK (
+    public.is_active_user()
+    AND auth.uid() = user_id
+  );
+
+REVOKE ALL ON TABLE public.conversation_user_deletions FROM anon, PUBLIC;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.conversation_user_deletions TO authenticated;
+GRANT ALL ON TABLE public.conversation_user_deletions TO service_role;
+
+-- ============================================================================
+-- 2. Anti-Probing Guard & Hardened 00018 RPCs (In-Place CREATE OR REPLACE)
+-- ============================================================================
+
+-- 2.1 public.is_blocked_between: replaces 00018 unguarded SQL function in-place
+--     with an auth.uid() anti-probing guard.
+CREATE OR REPLACE FUNCTION public.is_blocked_between(
+  p_user_a UUID,
+  p_user_b UUID
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+STABLE
+SET search_path = pg_catalog, public
+AS $$
+BEGIN
+  IF p_user_a IS NULL OR p_user_b IS NULL THEN
+    RETURN FALSE;
+  END IF;
+
+  -- ANTI-PROBING GUARD:
+  -- Authenticated callers may only query block status for pairs that include auth.uid().
+  IF auth.uid() IS NOT NULL AND auth.uid() <> p_user_a AND auth.uid() <> p_user_b THEN
+    RAISE EXCEPTION 'Access denied: cannot probe block status between other users'
+      USING ERRCODE = '42501';
+  END IF;
+
+  RETURN EXISTS (
+    SELECT 1
+    FROM public.user_blocks
+    WHERE (blocker_id = p_user_a AND blocked_id = p_user_b)
+       OR (blocker_id = p_user_b AND blocked_id = p_user_a)
+  );
+END;
+$$;
+
+ALTER FUNCTION public.is_blocked_between(UUID, UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.is_blocked_between(UUID, UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.is_blocked_between(UUID, UUID) TO authenticated, service_role;
+
+-- 2.2 public.block_user
+CREATE OR REPLACE FUNCTION public.block_user(
+  p_target_user_id UUID
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+  _caller UUID := auth.uid();
+BEGIN
+  IF _caller IS NULL THEN
+    RAISE EXCEPTION 'Not authenticated' USING ERRCODE = '28000';
+  END IF;
+
+  IF NOT public.is_active_user() THEN
+    RAISE EXCEPTION 'User account is inactive' USING ERRCODE = '42501';
+  END IF;
+
+  IF p_target_user_id IS NULL OR _caller = p_target_user_id THEN
+    RAISE EXCEPTION 'Cannot block yourself or null user' USING ERRCODE = '22023';
+  END IF;
+
+  INSERT INTO public.user_blocks (blocker_id, blocked_id)
+  VALUES (_caller, p_target_user_id)
+  ON CONFLICT (blocker_id, blocked_id) DO NOTHING;
+
+  RETURN TRUE;
+END;
+$$;
+
+ALTER FUNCTION public.block_user(UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.block_user(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.block_user(UUID) TO authenticated, service_role;
+
+-- 2.3 public.unblock_user
+CREATE OR REPLACE FUNCTION public.unblock_user(
+  p_target_user_id UUID
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+  _caller UUID := auth.uid();
+BEGIN
+  IF _caller IS NULL THEN
+    RAISE EXCEPTION 'Not authenticated' USING ERRCODE = '28000';
+  END IF;
+
+  IF NOT public.is_active_user() THEN
+    RAISE EXCEPTION 'User account is inactive' USING ERRCODE = '42501';
+  END IF;
+
+  DELETE FROM public.user_blocks
+  WHERE blocker_id = _caller AND blocked_id = p_target_user_id;
+
+  RETURN TRUE;
+END;
+$$;
+
+ALTER FUNCTION public.unblock_user(UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.unblock_user(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.unblock_user(UUID) TO authenticated, service_role;
+
+-- 2.4 public.delete_message_for_me
 CREATE OR REPLACE FUNCTION public.delete_message_for_me(
   p_message_id UUID
 )
@@ -281,7 +355,7 @@ ALTER FUNCTION public.delete_message_for_me(UUID) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.delete_message_for_me(UUID) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.delete_message_for_me(UUID) TO authenticated, service_role;
 
--- RPC: Delete message for everyone (Sender ONLY)
+-- 2.5 public.delete_message_for_everyone (Sender ONLY)
 CREATE OR REPLACE FUNCTION public.delete_message_for_everyone(
   p_message_id UUID
 )
@@ -338,64 +412,7 @@ ALTER FUNCTION public.delete_message_for_everyone(UUID) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.delete_message_for_everyone(UUID) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.delete_message_for_everyone(UUID) TO authenticated, service_role;
 
--- ============================================================================
--- 3. Per-User Conversation Deletion / Clearing
--- ============================================================================
-
-CREATE TABLE IF NOT EXISTS public.conversation_user_deletions (
-  conversation_id UUID NOT NULL REFERENCES public.conversations(id) ON DELETE CASCADE,
-  user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
-  cleared_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  PRIMARY KEY (conversation_id, user_id)
-);
-
-ALTER TABLE public.conversation_user_deletions OWNER TO postgres;
-ALTER TABLE public.conversation_user_deletions ENABLE ROW LEVEL SECURITY;
-
-DROP POLICY IF EXISTS "conversation_user_deletions_active_user_guard" ON public.conversation_user_deletions;
-CREATE POLICY "conversation_user_deletions_active_user_guard" ON public.conversation_user_deletions
-  AS RESTRICTIVE
-  FOR ALL
-  TO authenticated
-  USING (public.is_active_user())
-  WITH CHECK (public.is_active_user());
-
-DROP POLICY IF EXISTS conversation_user_deletions_select ON public.conversation_user_deletions;
-CREATE POLICY conversation_user_deletions_select ON public.conversation_user_deletions
-  FOR SELECT
-  TO authenticated
-  USING (
-    public.is_active_user()
-    AND auth.uid() = user_id
-  );
-
-DROP POLICY IF EXISTS conversation_user_deletions_insert ON public.conversation_user_deletions;
-CREATE POLICY conversation_user_deletions_insert ON public.conversation_user_deletions
-  FOR INSERT
-  TO authenticated
-  WITH CHECK (
-    public.is_active_user()
-    AND auth.uid() = user_id
-  );
-
-DROP POLICY IF EXISTS conversation_user_deletions_update ON public.conversation_user_deletions;
-CREATE POLICY conversation_user_deletions_update ON public.conversation_user_deletions
-  FOR UPDATE
-  TO authenticated
-  USING (
-    public.is_active_user()
-    AND auth.uid() = user_id
-  )
-  WITH CHECK (
-    public.is_active_user()
-    AND auth.uid() = user_id
-  );
-
-REVOKE ALL ON TABLE public.conversation_user_deletions FROM anon, PUBLIC;
-GRANT SELECT, INSERT, UPDATE ON TABLE public.conversation_user_deletions TO authenticated;
-GRANT ALL ON TABLE public.conversation_user_deletions TO service_role;
-
--- RPC: Delete conversation for user
+-- 2.6 public.delete_conversation_for_user
 CREATE OR REPLACE FUNCTION public.delete_conversation_for_user(
   p_conversation_id UUID
 )
@@ -437,12 +454,12 @@ REVOKE ALL ON FUNCTION public.delete_conversation_for_user(UUID) FROM PUBLIC, an
 GRANT EXECUTE ON FUNCTION public.delete_conversation_for_user(UUID) TO authenticated, service_role;
 
 -- ============================================================================
--- 4. Integration into Core Authorization Functions & Policies
+-- 3. Blocking Enforcement in Core Communication Functions & messages_insert RLS
 -- ============================================================================
 
--- 4.1 Integrate directional blocking into public.can_communicate()
--- Automatically filters blocked pairs out of discoverable_profiles and rejects
--- create_direct_conversation() / direct member additions between blocked users.
+-- 3.1 Integrate directional blocking into public.can_communicate()
+--     Exact 00017 parameter names (_caller, _target) preserved for in-place replace
+--     so public.discoverable_profiles and public.can_add_conversation_member stay intact.
 CREATE OR REPLACE FUNCTION public.can_communicate(
   _caller UUID,
   _target UUID
@@ -520,7 +537,7 @@ ALTER FUNCTION public.can_communicate(UUID, UUID) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.can_communicate(UUID, UUID) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.can_communicate(UUID, UUID) TO authenticated, service_role;
 
--- 4.2 Surface an explicit blocked-pair error in create_direct_conversation()
+-- 3.2 Surface an explicit blocked-pair error in public.create_direct_conversation()
 CREATE OR REPLACE FUNCTION public.create_direct_conversation(
   p_user_a UUID,
   p_user_b UUID
@@ -641,9 +658,8 @@ ALTER FUNCTION public.create_direct_conversation(UUID, UUID) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.create_direct_conversation(UUID, UUID) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.create_direct_conversation(UUID, UUID) TO authenticated, service_role;
 
--- 4.3 Reject direct messages when either participant has blocked the other
--- Checks both conversation_members and canonical direct_user_pair so a block
--- still holds even if the counterpart deleted their conversation_members row.
+-- 3.3 Harden messages_insert to reject blocked direct messages even if the
+--     counterpart deleted their conversation_members row under 00017:837-845.
 DROP POLICY IF EXISTS messages_insert ON public.messages;
 CREATE POLICY messages_insert ON public.messages
   FOR INSERT
@@ -685,7 +701,7 @@ CREATE POLICY messages_insert ON public.messages
   );
 
 -- ============================================================================
--- 5. Realtime Publication & Replica Identity
+-- 4. Realtime Publication & Replica Identity (Idempotent)
 -- ============================================================================
 
 -- Full old-row payloads for message tombstones and conversation renames
@@ -717,7 +733,9 @@ BEGIN
 END;
 $$;
 
--- Reload PostgREST schema cache so new tables, columns, and RPCs are immediately visible
+-- ============================================================================
+-- 5. Reload PostgREST Schema Cache
+-- ============================================================================
 NOTIFY pgrst, 'reload schema';
 
 COMMIT;
