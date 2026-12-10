@@ -35,11 +35,21 @@ CREATE TABLE IF NOT EXISTS public.user_blocks (
 CREATE INDEX IF NOT EXISTS idx_user_blocks_blocked_id
   ON public.user_blocks(blocked_id);
 
+ALTER TABLE public.user_blocks OWNER TO postgres;
 ALTER TABLE public.user_blocks ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "user_blocks_active_user_guard" ON public.user_blocks;
+CREATE POLICY "user_blocks_active_user_guard" ON public.user_blocks
+  AS RESTRICTIVE
+  FOR ALL
+  TO authenticated
+  USING (public.is_active_user())
+  WITH CHECK (public.is_active_user());
 
 DROP POLICY IF EXISTS user_blocks_select ON public.user_blocks;
 CREATE POLICY user_blocks_select ON public.user_blocks
   FOR SELECT
+  TO authenticated
   USING (
     public.is_active_user()
     AND auth.uid() = blocker_id
@@ -48,6 +58,7 @@ CREATE POLICY user_blocks_select ON public.user_blocks
 DROP POLICY IF EXISTS user_blocks_insert ON public.user_blocks;
 CREATE POLICY user_blocks_insert ON public.user_blocks
   FOR INSERT
+  TO authenticated
   WITH CHECK (
     public.is_active_user()
     AND auth.uid() = blocker_id
@@ -57,6 +68,7 @@ CREATE POLICY user_blocks_insert ON public.user_blocks
 DROP POLICY IF EXISTS user_blocks_delete ON public.user_blocks;
 CREATE POLICY user_blocks_delete ON public.user_blocks
   FOR DELETE
+  TO authenticated
   USING (
     public.is_active_user()
     AND auth.uid() = blocker_id
@@ -64,6 +76,7 @@ CREATE POLICY user_blocks_delete ON public.user_blocks
 
 REVOKE ALL ON TABLE public.user_blocks FROM anon, PUBLIC;
 GRANT SELECT, INSERT, DELETE ON TABLE public.user_blocks TO authenticated;
+GRANT ALL ON TABLE public.user_blocks TO service_role;
 
 -- Helper: Check if communication is blocked in either direction between two users.
 -- ANTI-PROBING GUARD: Authenticated callers may only query pairs that include auth.uid().
@@ -186,11 +199,21 @@ CREATE TABLE IF NOT EXISTS public.message_user_deletions (
 CREATE INDEX IF NOT EXISTS idx_msg_user_del_user
   ON public.message_user_deletions(user_id);
 
+ALTER TABLE public.message_user_deletions OWNER TO postgres;
 ALTER TABLE public.message_user_deletions ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "message_user_deletions_active_user_guard" ON public.message_user_deletions;
+CREATE POLICY "message_user_deletions_active_user_guard" ON public.message_user_deletions
+  AS RESTRICTIVE
+  FOR ALL
+  TO authenticated
+  USING (public.is_active_user())
+  WITH CHECK (public.is_active_user());
 
 DROP POLICY IF EXISTS message_user_deletions_select ON public.message_user_deletions;
 CREATE POLICY message_user_deletions_select ON public.message_user_deletions
   FOR SELECT
+  TO authenticated
   USING (
     public.is_active_user()
     AND auth.uid() = user_id
@@ -199,6 +222,7 @@ CREATE POLICY message_user_deletions_select ON public.message_user_deletions
 DROP POLICY IF EXISTS message_user_deletions_insert ON public.message_user_deletions;
 CREATE POLICY message_user_deletions_insert ON public.message_user_deletions
   FOR INSERT
+  TO authenticated
   WITH CHECK (
     public.is_active_user()
     AND auth.uid() = user_id
@@ -206,6 +230,7 @@ CREATE POLICY message_user_deletions_insert ON public.message_user_deletions
 
 REVOKE ALL ON TABLE public.message_user_deletions FROM anon, PUBLIC;
 GRANT SELECT, INSERT ON TABLE public.message_user_deletions TO authenticated;
+GRANT ALL ON TABLE public.message_user_deletions TO service_role;
 
 -- RPC: Delete message for me
 CREATE OR REPLACE FUNCTION public.delete_message_for_me(
@@ -324,11 +349,21 @@ CREATE TABLE IF NOT EXISTS public.conversation_user_deletions (
   PRIMARY KEY (conversation_id, user_id)
 );
 
+ALTER TABLE public.conversation_user_deletions OWNER TO postgres;
 ALTER TABLE public.conversation_user_deletions ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "conversation_user_deletions_active_user_guard" ON public.conversation_user_deletions;
+CREATE POLICY "conversation_user_deletions_active_user_guard" ON public.conversation_user_deletions
+  AS RESTRICTIVE
+  FOR ALL
+  TO authenticated
+  USING (public.is_active_user())
+  WITH CHECK (public.is_active_user());
 
 DROP POLICY IF EXISTS conversation_user_deletions_select ON public.conversation_user_deletions;
 CREATE POLICY conversation_user_deletions_select ON public.conversation_user_deletions
   FOR SELECT
+  TO authenticated
   USING (
     public.is_active_user()
     AND auth.uid() = user_id
@@ -337,6 +372,7 @@ CREATE POLICY conversation_user_deletions_select ON public.conversation_user_del
 DROP POLICY IF EXISTS conversation_user_deletions_insert ON public.conversation_user_deletions;
 CREATE POLICY conversation_user_deletions_insert ON public.conversation_user_deletions
   FOR INSERT
+  TO authenticated
   WITH CHECK (
     public.is_active_user()
     AND auth.uid() = user_id
@@ -345,13 +381,19 @@ CREATE POLICY conversation_user_deletions_insert ON public.conversation_user_del
 DROP POLICY IF EXISTS conversation_user_deletions_update ON public.conversation_user_deletions;
 CREATE POLICY conversation_user_deletions_update ON public.conversation_user_deletions
   FOR UPDATE
+  TO authenticated
   USING (
+    public.is_active_user()
+    AND auth.uid() = user_id
+  )
+  WITH CHECK (
     public.is_active_user()
     AND auth.uid() = user_id
   );
 
 REVOKE ALL ON TABLE public.conversation_user_deletions FROM anon, PUBLIC;
 GRANT SELECT, INSERT, UPDATE ON TABLE public.conversation_user_deletions TO authenticated;
+GRANT ALL ON TABLE public.conversation_user_deletions TO service_role;
 
 -- RPC: Delete conversation for user
 CREATE OR REPLACE FUNCTION public.delete_conversation_for_user(
@@ -371,6 +413,10 @@ BEGIN
 
   IF NOT public.is_active_user() THEN
     RAISE EXCEPTION 'User account is inactive' USING ERRCODE = '42501';
+  END IF;
+
+  IF p_conversation_id IS NULL THEN
+    RAISE EXCEPTION 'Conversation ID cannot be null' USING ERRCODE = '22023';
   END IF;
 
   IF NOT public.is_conversation_member(p_conversation_id, _caller) THEN
@@ -596,6 +642,8 @@ REVOKE ALL ON FUNCTION public.create_direct_conversation(UUID, UUID) FROM PUBLIC
 GRANT EXECUTE ON FUNCTION public.create_direct_conversation(UUID, UUID) TO authenticated, service_role;
 
 -- 4.3 Reject direct messages when either participant has blocked the other
+-- Checks both conversation_members and canonical direct_user_pair so a block
+-- still holds even if the counterpart deleted their conversation_members row.
 DROP POLICY IF EXISTS messages_insert ON public.messages;
 CREATE POLICY messages_insert ON public.messages
   FOR INSERT
@@ -606,11 +654,33 @@ CREATE POLICY messages_insert ON public.messages
     AND NOT EXISTS (
       SELECT 1
       FROM public.conversations c
-      JOIN public.conversation_members cm ON cm.conversation_id = c.id
       WHERE c.id = public.messages.conversation_id
         AND c.type = 'direct'
-        AND cm.user_id <> auth.uid()
-        AND public.is_blocked_between(auth.uid(), cm.user_id)
+        AND (
+          EXISTS (
+            SELECT 1
+            FROM public.conversation_members cm
+            WHERE cm.conversation_id = c.id
+              AND cm.user_id <> auth.uid()
+              AND public.is_blocked_between(auth.uid(), cm.user_id)
+          )
+          OR (
+            CASE
+              WHEN c.direct_user_pair ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+              THEN (
+                (
+                  split_part(c.direct_user_pair, ':', 1)::uuid <> auth.uid()
+                  AND public.is_blocked_between(auth.uid(), split_part(c.direct_user_pair, ':', 1)::uuid)
+                )
+                OR (
+                  split_part(c.direct_user_pair, ':', 2)::uuid <> auth.uid()
+                  AND public.is_blocked_between(auth.uid(), split_part(c.direct_user_pair, ':', 2)::uuid)
+                )
+              )
+              ELSE FALSE
+            END
+          )
+        )
     )
   );
 
@@ -646,5 +716,8 @@ BEGIN
   END IF;
 END;
 $$;
+
+-- Reload PostgREST schema cache so new tables, columns, and RPCs are immediately visible
+NOTIFY pgrst, 'reload schema';
 
 COMMIT;

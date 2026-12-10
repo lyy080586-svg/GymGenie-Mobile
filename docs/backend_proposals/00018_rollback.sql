@@ -250,4 +250,7 @@ DROP TABLE IF EXISTS public.user_blocks;
 ALTER TABLE public.messages DROP COLUMN IF EXISTS deleted_at;
 ALTER TABLE public.messages DROP COLUMN IF EXISTS is_deleted_for_all;
 
+-- Reload PostgREST schema cache after dropping 00018 objects
+NOTIFY pgrst, 'reload schema';
+
 COMMIT;

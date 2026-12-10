@@ -36,6 +36,7 @@ STABLE
 SECURITY INVOKER
 SET search_path = pg_catalog, public
 AS $$
+#variable_conflict use_column
 DECLARE
   _caller UUID := auth.uid();
 BEGIN
@@ -115,7 +116,11 @@ BEGIN
 END;
 $$;
 
+ALTER FUNCTION public.get_my_conversation_summaries() OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.get_my_conversation_summaries() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_my_conversation_summaries() TO authenticated, service_role;
+
+-- Reload PostgREST schema cache so the new RPC is immediately visible
+NOTIFY pgrst, 'reload schema';
 
 COMMIT;

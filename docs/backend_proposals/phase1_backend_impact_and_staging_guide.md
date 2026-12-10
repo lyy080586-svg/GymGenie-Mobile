@@ -14,6 +14,27 @@
 
 ---
 
+## 1.5 Schema Identifier Cross-Check (`00001`–`00017`)
+
+Every existing table, column, enum, view, publication entry, and function signature referenced across the four SQL files was verified against `GymGenie-Supabase/supabase/migrations/00001`–`00017`:
+
+| Category | Verified Identifier | Source Migration | Notes |
+| :--- | :--- | :--- | :--- |
+| Enum | `public.user_role` (`owner`, `trainer`, `trainee`) | `00001:24` | Used in `can_communicate`, `create_direct_conversation` |
+| Enum | `public.conversation_type` (`direct`, `group`) | `00001:42` | Returned by `get_my_conversation_summaries()` |
+| Table & Columns | `public.profiles` (`id`, `role`, `is_active`) | `00001:106-116` | FK target for `user_blocks`, `message_user_deletions`, `conversation_user_deletions`; queried in `can_communicate`, `create_direct_conversation` |
+| Table & Columns | `public.conversations` (`id`, `type`, `name`, `created_by`, `created_at`, `updated_at`, `direct_user_pair`) | `00001:373-380`, `00004:226`, `00017:92` | `REPLICA IDENTITY FULL` in `00018_corrected`; restored to `DEFAULT` in `00018_rollback` |
+| Table & Columns | `public.conversation_members` (`id`, `conversation_id`, `user_id`, `joined_at`, `last_read_at`, `UNIQUE(conversation_id, user_id)`) | `00001:382-389` | Schema uses `conversation_members` (never `conversation_participants`) |
+| Table & Columns | `public.messages` (`id`, `conversation_id`, `sender_id`, `content`, `created_at`) + new `00018` (`is_deleted_for_all`, `deleted_at`) | `00001:391-397`, `00018` | `REPLICA IDENTITY FULL` in `00018_corrected`; restored to `DEFAULT` in `00018_rollback` |
+| Function | `public.is_active_user()` (0 args) | `00005:26-47` | Zero-arg form (`is_active_user(UUID)` was dropped in `00005:23`) |
+| Function | `public.is_trainer_of(p_trainer_id UUID, p_trainee_id UUID)` | `00001:85`, `00004:143-171` | Called inside `can_communicate()` |
+| Function | `public.is_conversation_member(_conversation_id UUID, _user_id UUID DEFAULT auth.uid())` | `00017:100-128` | Always called with caller's `auth.uid()` to satisfy anti-probing guard |
+| Function (replaced) | `public.can_communicate(_caller UUID, _target UUID)` | `00017:174-243` | Exact parameter names preserved for in-place `CREATE OR REPLACE` (keeps `public.discoverable_profiles` view `00017:926` and `can_add_conversation_member` `00017:255` intact) |
+| Function (replaced) | `public.create_direct_conversation(p_user_a UUID, p_user_b UUID)` | `00017:452-573` | Exact parameter names preserved in both `00018_corrected` and `00018_rollback` |
+| Publication | `supabase_realtime`: `messages`, `conversations`, `conversation_members`, `message_user_deletions` | `00017:956-980`, `00018_corrected` | `user_blocks` is intentionally NOT added to `supabase_realtime`; `00018_rollback` drops only `message_user_deletions` |
+
+---
+
 ## 2. Detailed Real Impact on `GymGenie-Web`
 
 ### A. Direct Messages Rejected After a Block (Critical UX Caveat on Web)
