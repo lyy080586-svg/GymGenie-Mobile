@@ -48,8 +48,9 @@ class FoodMacros {
         carbs: carbs + other.carbs,
       );
   static FoodMacros forQuantity(Map<String, dynamic> food, double grams) {
-    if (grams <= 0 || !grams.isFinite)
+    if (grams <= 0 || !grams.isFinite) {
       throw const TrainerPlanFailure('Quantity must be greater than zero.');
+    }
     const fields = ['calories_per_100g', 'protein_per_100g', 'carbs_per_100g'];
     final values = fields.map((field) => food[field]).toList();
     if (values
@@ -109,6 +110,18 @@ class TrainerPlanService {
   const TrainerPlanService(this.client);
   final SupabaseClient client;
 
+  /// Migrated `public.exercises` columns shared with GymGenie-Web
+  /// (`00001_initial_schema.sql`).
+  static const String exerciseColumns =
+      'id,name,description,image_url,video_url';
+
+  /// Nested PostgREST projection for trainer workout plan reads.
+  static const String workoutPlanSelect =
+      'id,trainee_id,trainer_id,name,duration_type,is_active,start_date,'
+      'end_date,created_at,workout_days(id,workout_plan_id,day_of_week,name,'
+      'sort_order,workout_plan_exercises(id,workout_day_id,exercise_id,sets,'
+      'repetitions,sort_order,notes,exercise:exercises($exerciseColumns)))';
+
   static List<String> reorderedIds(List<String> ids, int from, int to) {
     if (ids.toSet().length != ids.length ||
         from < 0 ||
@@ -125,8 +138,9 @@ class TrainerPlanService {
 
   String get _trainerId {
     final user = client.auth.currentUser;
-    if (user == null || user.isAnonymous)
+    if (user == null || user.isAnonymous) {
       throw const TrainerPlanFailure('Sign in as a trainer.');
+    }
     return user.id;
   }
 
@@ -138,9 +152,10 @@ class TrainerPlanService {
         .eq('trainee_id', traineeId)
         .eq('is_active', true)
         .maybeSingle();
-    if (row == null)
+    if (row == null) {
       throw const TrainerPlanFailure(
           'This trainee is not actively assigned to you.');
+    }
   }
 
   Future<List<Map<String, dynamic>>> assignedTrainees() async {
@@ -152,7 +167,9 @@ class TrainerPlanService {
     final ids = (assignments as List)
         .map((row) => row['trainee_id'] as String)
         .toList();
-    if (ids.isEmpty) return [];
+    if (ids.isEmpty) {
+      return [];
+    }
     final rows = await client
         .from('profiles')
         .select('id,full_name,email,is_active')
@@ -165,8 +182,7 @@ class TrainerPlanService {
     await requireAssigned(traineeId);
     final rows = await client
         .from('workout_plans')
-        .select(
-            'id,trainee_id,trainer_id,name,duration_type,is_active,start_date,end_date,created_at,workout_days(id,workout_plan_id,day_of_week,name,sort_order,workout_plan_exercises(id,workout_day_id,exercise_id,sets,repetitions,sort_order,notes,exercise:exercises(id,name,muscle_group,thumbnail_url)) )')
+        .select(workoutPlanSelect)
         .eq('trainee_id', traineeId)
         .eq('trainer_id', _trainerId)
         .order('created_at', ascending: false);
@@ -209,8 +225,9 @@ class TrainerPlanService {
         .eq('trainer_id', _trainerId)
         .select(
             'id,trainee_id,trainer_id,name,duration_type,is_active,start_date,end_date');
-    if ((rows as List).length != 1)
+    if ((rows as List).length != 1) {
       throw const TrainerPlanFailure('Plan update was not confirmed.');
+    }
     return Map<String, dynamic>.from(rows.first);
   }
 
@@ -227,8 +244,9 @@ class TrainerPlanService {
         .eq('id', planId)
         .eq('trainer_id', _trainerId)
         .maybeSingle();
-    if (plan == null)
+    if (plan == null) {
       throw const TrainerPlanFailure('Workout plan is unavailable.');
+    }
     await requireAssigned(plan['trainee_id'] as String);
     final payload = {
       'day_of_week': weekday,
@@ -255,8 +273,9 @@ class TrainerPlanService {
         .eq('id', planId)
         .eq('trainer_id', _trainerId)
         .maybeSingle();
-    if (plan == null)
+    if (plan == null) {
       throw const TrainerPlanFailure('Workout plan is unavailable.');
+    }
     await requireAssigned(plan['trainee_id'] as String);
     await client
         .from('workout_days')
@@ -273,8 +292,9 @@ class TrainerPlanService {
         .eq('id', planId)
         .eq('trainer_id', _trainerId)
         .maybeSingle();
-    if (plan == null)
+    if (plan == null) {
       throw const TrainerPlanFailure('Workout plan is unavailable.');
+    }
     await requireAssigned(plan['trainee_id'] as String);
     final rows = await client
         .from('workout_days')
@@ -285,9 +305,10 @@ class TrainerPlanService {
         .map((e) => e['id'] as String)
         .toSet();
     if (current.length != orderedIds.length ||
-        !current.containsAll(orderedIds.toSet()))
+        !current.containsAll(orderedIds.toSet())) {
       throw const TrainerPlanFailure(
           'Workout day order does not match this plan.');
+    }
     for (var i = 0; i < orderedIds.length; i++) {
       final changed = await client
           .from('workout_days')
@@ -295,9 +316,10 @@ class TrainerPlanService {
           .eq('id', orderedIds[i])
           .eq('workout_plan_id', planId)
           .select('id');
-      if ((changed as List).length != 1)
+      if ((changed as List).length != 1) {
         throw const TrainerPlanFailure(
             'Workout day order was not fully saved.');
+      }
     }
   }
 
@@ -308,16 +330,18 @@ class TrainerPlanService {
         .select('workout_plan_id')
         .eq('id', dayId)
         .maybeSingle();
-    if (day == null)
+    if (day == null) {
       throw const TrainerPlanFailure('Workout day is unavailable.');
+    }
     final plan = await client
         .from('workout_plans')
         .select('trainee_id')
         .eq('id', day['workout_plan_id'])
         .eq('trainer_id', _trainerId)
         .maybeSingle();
-    if (plan == null)
+    if (plan == null) {
       throw const TrainerPlanFailure('Workout plan is unavailable.');
+    }
     await requireAssigned(plan['trainee_id'] as String);
     final rows = await client
         .from('workout_plan_exercises')
@@ -328,8 +352,9 @@ class TrainerPlanService {
         .map((e) => e['id'] as String)
         .toSet();
     if (current.length != orderedIds.length ||
-        !current.containsAll(orderedIds.toSet()))
+        !current.containsAll(orderedIds.toSet())) {
       throw const TrainerPlanFailure('Exercise order does not match this day.');
+    }
     for (var i = 0; i < orderedIds.length; i++) {
       final changed = await client
           .from('workout_plan_exercises')
@@ -337,8 +362,9 @@ class TrainerPlanService {
           .eq('id', orderedIds[i])
           .eq('workout_day_id', dayId)
           .select('id');
-      if ((changed as List).length != 1)
+      if ((changed as List).length != 1) {
         throw const TrainerPlanFailure('Exercise order was not fully saved.');
+      }
     }
   }
 
@@ -356,16 +382,18 @@ class TrainerPlanService {
         .select('workout_plan_id')
         .eq('id', dayId)
         .maybeSingle();
-    if (row == null)
+    if (row == null) {
       throw const TrainerPlanFailure('Workout day is unavailable.');
+    }
     final plan = await client
         .from('workout_plans')
         .select('id,trainee_id')
         .eq('id', row['workout_plan_id'])
         .eq('trainer_id', _trainerId)
         .maybeSingle();
-    if (plan == null)
+    if (plan == null) {
       throw const TrainerPlanFailure('Workout plan is unavailable.');
+    }
     await requireAssigned(plan['trainee_id'] as String);
     final payload = {
       'exercise_id': exerciseId,
@@ -375,16 +403,17 @@ class TrainerPlanService {
       'notes':
           instructions?.trim().isEmpty == true ? null : instructions?.trim()
     };
-    if (id == null)
+    if (id == null) {
       await client
           .from('workout_plan_exercises')
           .insert({...payload, 'workout_day_id': dayId});
-    else
+    } else {
       await client
           .from('workout_plan_exercises')
           .update(payload)
           .eq('id', id)
           .eq('workout_day_id', dayId);
+    }
   }
 
   Future<void> removeWorkoutExercise(String id, String dayId) async {
@@ -393,16 +422,18 @@ class TrainerPlanService {
         .select('workout_plan_id')
         .eq('id', dayId)
         .maybeSingle();
-    if (day == null)
+    if (day == null) {
       throw const TrainerPlanFailure('Workout day is unavailable.');
+    }
     final plan = await client
         .from('workout_plans')
         .select('id,trainee_id')
         .eq('id', day['workout_plan_id'])
         .eq('trainer_id', _trainerId)
         .maybeSingle();
-    if (plan == null)
+    if (plan == null) {
       throw const TrainerPlanFailure('Workout plan is unavailable.');
+    }
     await requireAssigned(plan['trainee_id'] as String);
     final rows = await client
         .from('workout_plan_exercises')
@@ -410,8 +441,9 @@ class TrainerPlanService {
         .eq('id', id)
         .eq('workout_day_id', dayId)
         .select('id');
-    if ((rows as List).length != 1)
+    if ((rows as List).length != 1) {
       throw const TrainerPlanFailure('Exercise removal was not confirmed.');
+    }
   }
 
   Future<List<Map<String, dynamic>>> searchFoods(String query) async {
@@ -455,7 +487,7 @@ class TrainerPlanService {
       'daily_protein_target': protein,
       'daily_carbs_target': carbs
     };
-    if (id == null)
+    if (id == null) {
       return await client
           .from('diet_plans')
           .insert({
@@ -467,6 +499,7 @@ class TrainerPlanService {
           .select(
               'id,trainee_id,trainer_id,name,daily_calorie_target,daily_protein_target,daily_carbs_target,is_active,start_date,end_date')
           .single();
+    }
     final rows = await client
         .from('diet_plans')
         .update(payload)
@@ -475,9 +508,10 @@ class TrainerPlanService {
         .eq('trainer_id', _trainerId)
         .select(
             'id,trainee_id,trainer_id,name,daily_calorie_target,daily_protein_target,daily_carbs_target,is_active,start_date,end_date');
-    if ((rows as List).length != 1)
+    if ((rows as List).length != 1) {
       throw const TrainerPlanFailure(
           'Nutrition plan update was not confirmed.');
+    }
     return Map<String, dynamic>.from(rows.first);
   }
 
@@ -487,17 +521,21 @@ class TrainerPlanService {
       required String name,
       required int order,
       int? weekday}) async {
-    if (name.trim().isEmpty)
+    if (name.trim().isEmpty) {
       throw const TrainerPlanFailure('Meal name is required.');
-    if (weekday != null) validateWeekday(weekday);
+    }
+    if (weekday != null) {
+      validateWeekday(weekday);
+    }
     final plan = await client
         .from('diet_plans')
         .select('id,trainee_id')
         .eq('id', planId)
         .eq('trainer_id', _trainerId)
         .maybeSingle();
-    if (plan == null)
+    if (plan == null) {
       throw const TrainerPlanFailure('Nutrition plan is unavailable.');
+    }
     await requireAssigned(plan['trainee_id'] as String);
     final payload = {
       'name': name.trim(),
@@ -515,8 +553,9 @@ class TrainerPlanService {
           .eq('id', id)
           .eq('diet_plan_id', planId)
           .select('id');
-      if ((rows as List).length != 1)
+      if ((rows as List).length != 1) {
         throw const TrainerPlanFailure('Meal update was not confirmed.');
+      }
     }
   }
 
@@ -527,8 +566,9 @@ class TrainerPlanService {
         .eq('id', planId)
         .eq('trainer_id', _trainerId)
         .maybeSingle();
-    if (plan == null)
+    if (plan == null) {
       throw const TrainerPlanFailure('Nutrition plan is unavailable.');
+    }
     await requireAssigned(plan['trainee_id'] as String);
     final rows = await client
         .from('diet_plan_meals')
@@ -536,8 +576,9 @@ class TrainerPlanService {
         .eq('id', id)
         .eq('diet_plan_id', planId)
         .select('id');
-    if ((rows as List).length != 1)
+    if ((rows as List).length != 1) {
       throw const TrainerPlanFailure('Meal removal was not confirmed.');
+    }
   }
 
   Future<void> reorderMeals(String planId, List<String> orderedIds) async {
@@ -547,8 +588,9 @@ class TrainerPlanService {
         .eq('id', planId)
         .eq('trainer_id', _trainerId)
         .maybeSingle();
-    if (plan == null)
+    if (plan == null) {
       throw const TrainerPlanFailure('Nutrition plan is unavailable.');
+    }
     await requireAssigned(plan['trainee_id'] as String);
     final rows = await client
         .from('diet_plan_meals')
@@ -559,8 +601,9 @@ class TrainerPlanService {
         .map((e) => e['id'] as String)
         .toSet();
     if (current.length != orderedIds.length ||
-        !current.containsAll(orderedIds.toSet()))
+        !current.containsAll(orderedIds.toSet())) {
       throw const TrainerPlanFailure('Meal order does not match this plan.');
+    }
     for (var i = 0; i < orderedIds.length; i++) {
       final changed = await client
           .from('diet_plan_meals')
@@ -568,8 +611,9 @@ class TrainerPlanService {
           .eq('id', orderedIds[i])
           .eq('diet_plan_id', planId)
           .select('id');
-      if ((changed as List).length != 1)
+      if ((changed as List).length != 1) {
         throw const TrainerPlanFailure('Meal order was not fully saved.');
+      }
     }
   }
 
@@ -579,22 +623,26 @@ class TrainerPlanService {
       required String foodId,
       required double grams,
       required int order}) async {
-    if (!grams.isFinite || grams <= 0)
+    if (!grams.isFinite || grams <= 0) {
       throw const TrainerPlanFailure('Quantity must be greater than zero.');
+    }
     final meal = await client
         .from('diet_plan_meals')
         .select('diet_plan_id')
         .eq('id', mealId)
         .maybeSingle();
-    if (meal == null) throw const TrainerPlanFailure('Meal is unavailable.');
+    if (meal == null) {
+      throw const TrainerPlanFailure('Meal is unavailable.');
+    }
     final plan = await client
         .from('diet_plans')
         .select('id,trainee_id')
         .eq('id', meal['diet_plan_id'])
         .eq('trainer_id', _trainerId)
         .maybeSingle();
-    if (plan == null)
+    if (plan == null) {
       throw const TrainerPlanFailure('Nutrition plan is unavailable.');
+    }
     await requireAssigned(plan['trainee_id'] as String);
     final payload = {
       'food_id': foodId,
@@ -612,9 +660,10 @@ class TrainerPlanService {
           .eq('id', id)
           .eq('meal_id', mealId)
           .select('id');
-      if ((rows as List).length != 1)
+      if ((rows as List).length != 1) {
         throw const TrainerPlanFailure(
             'Food quantity update was not confirmed.');
+      }
     }
   }
 
@@ -624,15 +673,18 @@ class TrainerPlanService {
         .select('diet_plan_id')
         .eq('id', mealId)
         .maybeSingle();
-    if (meal == null) throw const TrainerPlanFailure('Meal is unavailable.');
+    if (meal == null) {
+      throw const TrainerPlanFailure('Meal is unavailable.');
+    }
     final plan = await client
         .from('diet_plans')
         .select('id,trainee_id')
         .eq('id', meal['diet_plan_id'])
         .eq('trainer_id', _trainerId)
         .maybeSingle();
-    if (plan == null)
+    if (plan == null) {
       throw const TrainerPlanFailure('Nutrition plan is unavailable.');
+    }
     await requireAssigned(plan['trainee_id'] as String);
     final rows = await client
         .from('diet_meal_items')
@@ -640,14 +692,15 @@ class TrainerPlanService {
         .eq('id', id)
         .eq('meal_id', mealId)
         .select('id');
-    if ((rows as List).length != 1)
+    if ((rows as List).length != 1) {
       throw const TrainerPlanFailure('Food item removal was not confirmed.');
+    }
   }
 
   Future<List<Map<String, dynamic>>> searchExercises(String query) async {
     final rows = await client
         .from('exercises')
-        .select('id,name,muscle_group,thumbnail_url')
+        .select(exerciseColumns)
         .ilike('name', '%${query.trim()}%')
         .order('name')
         .limit(100);
@@ -656,24 +709,29 @@ class TrainerPlanService {
 
   static void validatePlan(
       String name, String duration, DateTime? start, DateTime? end) {
-    if (name.trim().isEmpty)
+    if (name.trim().isEmpty) {
       throw const TrainerPlanFailure('Plan name is required.');
-    if (duration != 'weekly' && duration != 'monthly')
+    }
+    if (duration != 'weekly' && duration != 'monthly') {
       throw const TrainerPlanFailure('Select a supported plan duration.');
-    if (start != null && end != null && end.isBefore(start))
+    }
+    if (start != null && end != null && end.isBefore(start)) {
       throw const TrainerPlanFailure(
           'End date must be on or after the start date.');
+    }
   }
 
   static void validateWeekday(int day) {
-    if (day < 0 || day > 6)
+    if (day < 0 || day > 6) {
       throw const TrainerPlanFailure('Select a valid day of the week.');
+    }
   }
 
   static void validateExercise(int sets, int reps) {
-    if (sets < 1 || reps < 1)
+    if (sets < 1 || reps < 1) {
       throw const TrainerPlanFailure(
           'Sets and repetitions must be at least one.');
+    }
   }
 
   static String? _date(DateTime? value) => value == null
