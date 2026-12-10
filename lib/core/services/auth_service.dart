@@ -56,10 +56,143 @@ abstract class AuthService {
 
 /// Concrete implementation backed by [GoTrueClient].
 class AuthServiceImpl implements AuthService {
-  const AuthServiceImpl(this._auth, [this._functions]);
+  const AuthServiceImpl(
+    this._auth, [
+    this._functions,
+    this._isolatedAuthFactory,
+  ]);
 
   final GoTrueClient _auth;
   final FunctionsClient? _functions;
+  final GoTrueClient Function()? _isolatedAuthFactory;
+
+  bool _requiresMandatoryPasswordChange(User? user) {
+    if (user == null) return false;
+    return (user.appMetadata['must_change_password'] == true) ||
+        (user.userMetadata?['must_change_password'] == true);
+  }
+
+  bool _isInvalidCredentialsError(AuthException error) {
+    final normalizedMessage = error.message.toLowerCase();
+    final normalizedCode = error.code?.toLowerCase() ?? '';
+    return error.statusCode == '400' ||
+        normalizedCode == 'invalid_credentials' ||
+        normalizedMessage.contains('invalid login credentials');
+  }
+
+  String? _extractFunctionErrorMessage(dynamic payload) {
+    if (payload is Map) {
+      final error = payload['error'] ?? payload['message'];
+      if (error is String && error.trim().isNotEmpty) {
+        return error.trim();
+      }
+    }
+    return null;
+  }
+
+  bool _shouldFallbackMandatoryFunction(int status) =>
+      status == 404 || status >= 500;
+
+  Future<ApiResponse<void>> _completeMandatoryPasswordChange(
+    String newPassword,
+  ) async {
+    final functions = _functions;
+    if (functions == null) {
+      return const ApiFailure(
+        app.AuthException(
+          message:
+              'Failed to complete mandatory password change. Please try again.',
+        ),
+      );
+    }
+
+    var completed = false;
+    var allowFallback = false;
+
+    try {
+      final res = await functions.invoke(
+        'complete-mandatory-password-change',
+        body: {'new_password': newPassword},
+      );
+      if (res.status == 200) {
+        completed = true;
+      } else if (_shouldFallbackMandatoryFunction(res.status)) {
+        allowFallback = true;
+      } else {
+        final message = _extractFunctionErrorMessage(res.data) ??
+            'Failed to complete mandatory password change. Please try again.';
+        return ApiFailure(app.AuthException(message: message));
+      }
+    } on FunctionException catch (e) {
+      if (_shouldFallbackMandatoryFunction(e.status)) {
+        AppLogger.w(
+          'complete-mandatory-password-change unavailable (${e.status}), attempting fallback',
+          error: e,
+        );
+        allowFallback = true;
+      } else {
+        final message = _extractFunctionErrorMessage(e.details) ??
+            'Failed to complete mandatory password change. Please try again.';
+        return ApiFailure(app.AuthException(message: message));
+      }
+    } catch (e) {
+      AppLogger.w(
+        'complete-mandatory-password-change call error, attempting fallback',
+        error: e,
+      );
+      allowFallback = true;
+    }
+
+    if (!completed && allowFallback) {
+      try {
+        final fallbackRes = await functions.invoke(
+          'admin-reset-password',
+          body: {
+            'action': 'complete_mandatory_password_change',
+            'new_password': newPassword,
+          },
+        );
+        if (fallbackRes.status == 200) {
+          completed = true;
+        } else {
+          final message = _extractFunctionErrorMessage(fallbackRes.data) ??
+              'Failed to complete mandatory password change. Please try again.';
+          return ApiFailure(app.AuthException(message: message));
+        }
+      } on FunctionException catch (e) {
+        AppLogger.e('Fallback password change failed', error: e);
+        final message = _extractFunctionErrorMessage(e.details) ??
+            'Failed to complete mandatory password change. Please try again.';
+        return ApiFailure(app.AuthException(message: message));
+      } catch (e) {
+        AppLogger.e('Fallback password change failed', error: e);
+      }
+    }
+
+    if (!completed) {
+      return const ApiFailure(
+        app.AuthException(
+          message:
+              'Failed to complete mandatory password change. Please try again.',
+        ),
+      );
+    }
+
+    final refreshed = await _auth.refreshSession();
+    final refreshedUser = refreshed.user ?? _auth.currentUser;
+    if (refreshedUser == null ||
+        _requiresMandatoryPasswordChange(refreshedUser)) {
+      return const ApiFailure(
+        app.AuthException(
+          message:
+              'Failed to complete mandatory password change. Please try again.',
+        ),
+      );
+    }
+
+    AppLogger.i('Mandatory password changed and app_metadata cleared.');
+    return const ApiSuccess(null);
+  }
 
   @override
   Future<ApiResponse<User>> signIn({
@@ -129,13 +262,16 @@ class AuthServiceImpl implements AuthService {
         );
       }
 
-      // 1. Verify current password securely using an isolated client
-      final isolatedAuth = GoTrueClient(
-        url: '${EnvConfig.supabaseUrl}/auth/v1',
-        headers: {
-          'apikey': EnvConfig.supabaseAnonKey,
-        },
-      );
+      // 1. Verify current password securely using an isolated client that does
+      // not disturb the active session, then revoke and dispose it cleanly.
+      final isolatedAuth = _isolatedAuthFactory?.call() ??
+          GoTrueClient(
+            url: '${EnvConfig.supabaseUrl}/auth/v1',
+            headers: {
+              'apikey': EnvConfig.supabaseAnonKey,
+            },
+            autoRefreshToken: false,
+          );
 
       try {
         final verifyRes = await isolatedAuth.signInWithPassword(
@@ -149,21 +285,44 @@ class AuthServiceImpl implements AuthService {
             ),
           );
         }
-      } catch (_) {
-        return const ApiFailure(
-          app.AuthException(
-            message: 'The current password you entered is incorrect.',
-          ),
-        );
+      } on AuthException catch (e, st) {
+        if (_isInvalidCredentialsError(e)) {
+          return const ApiFailure(
+            app.AuthException(
+              message: 'The current password you entered is incorrect.',
+            ),
+          );
+        }
+        return ApiFailure(ExceptionMapper.map(e, st));
+      } finally {
+        try {
+          if (isolatedAuth.currentSession != null) {
+            await isolatedAuth.signOut(scope: SignOutScope.local);
+          }
+        } catch (_) {
+          // Best-effort revocation of temporary verification session.
+        }
+        isolatedAuth.dispose();
       }
 
-      // 2. Update password on current authenticated session
+      // 2. If user is under a mandatory password reset, clear app_metadata
+      // authoritatively via the Edge Function instead of direct updateUser.
+      if (_requiresMandatoryPasswordChange(user)) {
+        return _completeMandatoryPasswordChange(newPassword);
+      }
+
+      // 3. Update password on current authenticated session.
       await _auth.updateUser(
         UserAttributes(
           password: newPassword,
           data: {'must_change_password': false},
         ),
       );
+      try {
+        await _auth.refreshSession();
+      } catch (_) {
+        // Password change succeeded; session refresh will retry automatically.
+      }
 
       AppLogger.i('Password changed successfully for user: ${user.id}');
       return const ApiSuccess(null);
@@ -186,55 +345,16 @@ class AuthServiceImpl implements AuthService {
       }
 
       final user = currentUser;
-      final isMandatory = (user?.appMetadata['must_change_password'] == true) ||
-          (user?.userMetadata?['must_change_password'] == true);
-
-      if (isMandatory && _functions != null) {
-        // Authoritative server-side update to clear app_metadata
-        bool completed = false;
-        try {
-          final res = await _functions.invoke(
-            'complete-mandatory-password-change',
-            body: {'new_password': newPassword},
-          );
-          if (res.status == 200) {
-            completed = true;
-          }
-        } catch (e) {
-          AppLogger.w(
-              'complete-mandatory-password-change call error, attempting fallback',
-              error: e);
-        }
-
-        if (!completed) {
-          try {
-            final fallbackRes = await _functions.invoke(
-              'admin-reset-password',
-              body: {
-                'action': 'complete_mandatory_password_change',
-                'new_password': newPassword,
-              },
-            );
-            if (fallbackRes.status == 200) {
-              completed = true;
-            }
-          } catch (e) {
-            AppLogger.e('Fallback password change failed', error: e);
-          }
-        }
-
-        if (completed) {
-          await _auth.refreshSession();
-          AppLogger.i('Mandatory password changed and app_metadata cleared.');
-          return const ApiSuccess(null);
-        }
-
+      if (user == null) {
         return const ApiFailure(
           app.AuthException(
-            message:
-                'Failed to complete mandatory password change. Please try again.',
+            message: 'Your session has expired. Please sign in again.',
           ),
         );
+      }
+
+      if (_requiresMandatoryPasswordChange(user)) {
+        return _completeMandatoryPasswordChange(newPassword);
       }
 
       await _auth.updateUser(

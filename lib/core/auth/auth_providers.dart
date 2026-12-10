@@ -169,19 +169,38 @@ class AuthNotifier extends StateNotifier<AppAuthState> {
     required String currentPassword,
     required String newPassword,
   }) async {
-    return _authService.changePassword(
+    final result = await _authService.changePassword(
       currentPassword: currentPassword,
       newPassword: newPassword,
     );
+    if (result is ApiSuccess<void>) {
+      _syncCurrentSession();
+    }
+    return result;
   }
 
   /// Update password directly (e.g. recovery / reset flow).
   Future<ApiResponse<void>> updatePassword({
     required String newPassword,
   }) async {
-    return _authService.updatePassword(
+    final result = await _authService.updatePassword(
       newPassword: newPassword,
     );
+    if (result is ApiSuccess<void>) {
+      _syncCurrentSession();
+    }
+    return result;
+  }
+
+  void _syncCurrentSession() {
+    final session = _authService.currentSession;
+    if (session != null) {
+      state = AppAuthState(
+        status: AuthStatus.authenticated,
+        user: _authService.currentUser ?? session.user,
+        session: session,
+      );
+    }
   }
 
   /// Request password reset email.

@@ -38,6 +38,7 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
   }
 
   Future<void> _handleUpdate() async {
+    if (_isLoading) return;
     if (!_formKey.currentState!.validate()) return;
 
     final newPassword = _newPasswordController.text;
@@ -64,13 +65,27 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
 
     switch (result) {
       case ApiSuccess():
+        final authState = ref.read(authNotifierProvider);
+        if (widget.isMandatory && authState.mustChangePassword) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                context.l10n.text(
+                  'Failed to complete mandatory password change. Please try again.',
+                ),
+              ),
+              backgroundColor: context.tokens.error,
+            ),
+          );
+          return;
+        }
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(context.l10n.text('Password updated successfully! Welcome to GymGenie.')),
             backgroundColor: context.tokens.success,
           ),
         );
-        final currentSession = ref.read(authNotifierProvider).session;
+        final currentSession = authState.session;
         if (mounted) {
           if (currentSession != null) {
             Navigator.of(context).pushReplacementNamed(AppRoutes.home);
@@ -153,9 +168,11 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
                       Container(
                         padding: const EdgeInsets.all(AppTheme.spacingMd),
                         decoration: BoxDecoration(
-                          color: Colors.amber.withOpacity(0.12),
+                          color: Colors.amber.withValues(alpha: 0.12),
                           borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-                          border: Border.all(color: Colors.amber.withOpacity(0.4)),
+                          border: Border.all(
+                            color: Colors.amber.withValues(alpha: 0.4),
+                          ),
                         ),
                         child: Row(
                           children: [
