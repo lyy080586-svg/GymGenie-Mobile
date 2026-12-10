@@ -51,6 +51,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   ChatRepository get _repository => ref.read(chatRepositoryProvider);
   String? get _userId => ref.read(chatCurrentUserIdProvider);
   bool get _isCompact => MediaQuery.sizeOf(context).width < 720;
+  bool get _isModerationAvailable {
+    final repo = _repository;
+    return repo is ChatModerationCapabilities
+        ? (repo as ChatModerationCapabilities).isModerationAvailable
+        : true;
+  }
 
   @override
   void initState() {
@@ -141,14 +147,16 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     await _messageSubscription?.cancel();
     await _messageDeletionSubscription?.cancel();
     if (!mounted) return;
+    final moderationAvailable = _isModerationAvailable;
     setState(() {
       _active = conversation;
       _messages.clear();
       _deletedForMeMessageIds.clear();
       _messagesLoading = true;
       _messagesError = null;
-      _blockStatus = null;
-      _blockStatusLoading = conversation.type == 'direct';
+      _blockStatus = moderationAvailable ? null : const ChatBlockStatus();
+      _blockStatusLoading =
+          moderationAvailable && conversation.type == 'direct';
       _blockStatusFailed = false;
     });
 
@@ -167,33 +175,36 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         }
       },
     );
-    _messageDeletionSubscription =
-        _repository.watchMessageDeletionsForMe(conversation.id).listen(
-      (messageId) {
-        if (!mounted || generation != _openGeneration) return;
-        _deletedForMeMessageIds.add(messageId);
-        setState(() {
-          _messages.removeWhere((message) => message.id == messageId);
-          final conversationIndex =
-              _conversations.indexWhere((item) => item.id == conversation.id);
-          if (conversationIndex >= 0 &&
-              _conversations[conversationIndex].lastMessage?.id == messageId) {
-            _conversations[conversationIndex] =
-                _conversations[conversationIndex]
-                    .copyWith(clearLastMessage: true);
+    if (moderationAvailable) {
+      _messageDeletionSubscription =
+          _repository.watchMessageDeletionsForMe(conversation.id).listen(
+        (messageId) {
+          if (!mounted || generation != _openGeneration) return;
+          _deletedForMeMessageIds.add(messageId);
+          setState(() {
+            _messages.removeWhere((message) => message.id == messageId);
+            final conversationIndex =
+                _conversations.indexWhere((item) => item.id == conversation.id);
+            if (conversationIndex >= 0 &&
+                _conversations[conversationIndex].lastMessage?.id ==
+                    messageId) {
+              _conversations[conversationIndex] =
+                  _conversations[conversationIndex]
+                      .copyWith(clearLastMessage: true);
+            }
+          });
+          unawaited(_load());
+        },
+        onError: (_) {
+          if (mounted && generation == _openGeneration) {
+            setState(() =>
+                _messagesError = 'Live deletion updates are unavailable.');
           }
-        });
-        unawaited(_load());
-      },
-      onError: (_) {
-        if (mounted && generation == _openGeneration) {
-          setState(
-              () => _messagesError = 'Live deletion updates are unavailable.');
-        }
-      },
-    );
+        },
+      );
+    }
 
-    if (conversation.type == 'direct') {
+    if (moderationAvailable && conversation.type == 'direct') {
       final otherId = conversation.members
           .where((member) => member.userId != _userId)
           .firstOrNull
@@ -315,6 +326,15 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         _blockStatusLoading = false;
         _blockStatusFailed = false;
       });
+    } on ChatModerationUnavailableException {
+      unawaited(_messageDeletionSubscription?.cancel());
+      _messageDeletionSubscription = null;
+      if (!mounted || generation != _openGeneration) return;
+      setState(() {
+        _blockStatus = const ChatBlockStatus();
+        _blockStatusLoading = false;
+        _blockStatusFailed = false;
+      });
     } catch (_) {
       if (!mounted || generation != _openGeneration) return;
       setState(() {
@@ -370,6 +390,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         });
         await _load();
       }
+    } on ChatModerationUnavailableException {
+      if (mounted) {
+        setState(() {});
+        _snack(context.l10n.text('This feature is currently unavailable.'));
+      }
     } catch (_) {
       if (mounted) _snack(context.l10n.text('Message could not be deleted.'));
     } finally {
@@ -420,6 +445,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         );
       });
       _snack(context.l10n.text(block ? 'User blocked.' : 'User unblocked.'));
+    } on ChatModerationUnavailableException {
+      if (mounted) {
+        setState(() {});
+        _snack(context.l10n.text('This feature is currently unavailable.'));
+      }
     } catch (_) {
       if (mounted) {
         _snack(context.l10n.text('Block status could not be changed.'));
@@ -471,6 +501,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       });
       if (!mounted) return;
       _snack(context.l10n.text('Conversation deleted.'));
+    } on ChatModerationUnavailableException {
+      if (mounted) {
+        setState(() {});
+        _snack(context.l10n.text('This feature is currently unavailable.'));
+      }
     } catch (_) {
       if (mounted) {
         _snack(context.l10n
@@ -923,17 +958,20 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     if (compact && _active != null) {
       return _conversationPane(context, userId, showBack: true);
     }
+    if (compact) {
+      return _conversationList(context);
+    }
     return Row(
       children: [
         SizedBox(
-          width: compact ? double.infinity : 340,
+          width: 340,
           child: _conversationList(context),
         ),
-        if (!compact)
-          Expanded(
-              child: _active == null
-                  ? _emptySelection(context)
-                  : _conversationPane(context, userId)),
+        Expanded(
+          child: _active == null
+              ? _emptySelection(context)
+              : _conversationPane(context, userId),
+        ),
       ],
     );
   }
@@ -1025,29 +1063,31 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                                     label: Text('${conversation.unreadCount}')),
                             ],
                           ),
-                          PopupMenuButton<String>(
-                            enabled: !_conversationActionBusy,
-                            tooltip: context.l10n.text('Chat options'),
-                            padding: EdgeInsets.zero,
-                            icon: const Icon(Icons.more_vert, size: 20),
-                            onSelected: (value) {
-                              if (value == 'delete') {
-                                _confirmDeleteConversation(conversation);
-                              }
-                            },
-                            itemBuilder: (context) => [
-                              PopupMenuItem(
-                                value: 'delete',
-                                child: Text(context.l10n
-                                    .text('Delete conversation')),
-                              ),
-                            ],
-                          ),
+                          if (_isModerationAvailable)
+                            PopupMenuButton<String>(
+                              enabled: !_conversationActionBusy,
+                              tooltip: context.l10n.text('Chat options'),
+                              padding: EdgeInsets.zero,
+                              icon: const Icon(Icons.more_vert, size: 20),
+                              onSelected: (value) {
+                                if (value == 'delete') {
+                                  _confirmDeleteConversation(conversation);
+                                }
+                              },
+                              itemBuilder: (context) => [
+                                PopupMenuItem(
+                                  value: 'delete',
+                                  child: Text(context.l10n
+                                      .text('Delete conversation')),
+                                ),
+                              ],
+                            ),
                         ],
                       ),
                       onTap: () => _open(conversation),
-                      onLongPress: () =>
-                          _confirmDeleteConversation(conversation),
+                      onLongPress: _isModerationAvailable
+                          ? () => _confirmDeleteConversation(conversation)
+                          : null,
                     );
                   },
                 );
@@ -1081,50 +1121,52 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                   : null,
             ),
           ),
-          PopupMenuButton<String>(
-            enabled: !_conversationActionBusy,
-            tooltip: context.l10n.text('Chat options'),
-            onSelected: (value) {
-              if (value == 'block') {
-                _toggleBlock();
-              } else if (value == 'delete') {
-                _confirmDeleteConversation(conversation);
-              } else if (value == 'rename-group') {
-                _renameGroup(conversation);
-              } else if (value == 'leave-group') {
-                _leaveGroup(conversation);
-              }
-            },
-            itemBuilder: (context) => [
-              if (conversation.type == 'group' &&
-                  widget.role == 'owner' &&
-                  conversation.createdBy == userId)
-                PopupMenuItem(
-                  value: 'rename-group',
-                  child: Text(context.l10n.text('Rename group')),
-                ),
-              if (conversation.type == 'group')
-                PopupMenuItem(
-                  value: 'leave-group',
-                  child: Text(context.l10n.text('Leave group')),
-                ),
-              if (conversation.type == 'direct' &&
-                  !_blockStatusLoading &&
-                  !_blockActionBusy)
-                PopupMenuItem(
-                  value: 'block',
-                  child: Text(context.l10n.text(
-                      _blockStatus?.blockedByMe == true
-                          ? 'Unblock user'
-                          : 'Block user')),
-                ),
-              PopupMenuItem(
-                value: 'delete',
-                child:
-                    Text(context.l10n.text('Delete conversation')),
-              ),
-            ],
-          ),
+          if (conversation.type == 'group' || _isModerationAvailable)
+            PopupMenuButton<String>(
+              enabled: !_conversationActionBusy,
+              tooltip: context.l10n.text('Chat options'),
+              onSelected: (value) {
+                if (value == 'block') {
+                  _toggleBlock();
+                } else if (value == 'delete') {
+                  _confirmDeleteConversation(conversation);
+                } else if (value == 'rename-group') {
+                  _renameGroup(conversation);
+                } else if (value == 'leave-group') {
+                  _leaveGroup(conversation);
+                }
+              },
+              itemBuilder: (context) => [
+                if (conversation.type == 'group' &&
+                    widget.role == 'owner' &&
+                    conversation.createdBy == userId)
+                  PopupMenuItem(
+                    value: 'rename-group',
+                    child: Text(context.l10n.text('Rename group')),
+                  ),
+                if (conversation.type == 'group')
+                  PopupMenuItem(
+                    value: 'leave-group',
+                    child: Text(context.l10n.text('Leave group')),
+                  ),
+                if (_isModerationAvailable &&
+                    conversation.type == 'direct' &&
+                    !_blockStatusLoading &&
+                    !_blockActionBusy)
+                  PopupMenuItem(
+                    value: 'block',
+                    child: Text(context.l10n.text(
+                        _blockStatus?.blockedByMe == true
+                            ? 'Unblock user'
+                            : 'Block user')),
+                  ),
+                if (_isModerationAvailable)
+                  PopupMenuItem(
+                    value: 'delete',
+                    child: Text(context.l10n.text('Delete conversation')),
+                  ),
+              ],
+            ),
         ]),
       ),
       const Divider(height: 1),
@@ -1252,7 +1294,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                                                 : context
                                                     .tokens.onSurfaceMuted)),
                               ),
-                              if (!message.isDeletedForAll)
+                              if (_isModerationAvailable &&
+                                  !message.isDeletedForAll)
                                 Align(
                                   alignment: AlignmentDirectional.centerEnd,
                                   child: PopupMenuButton<String>(
