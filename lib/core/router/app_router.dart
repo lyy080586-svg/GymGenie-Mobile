@@ -56,7 +56,16 @@ abstract final class AppRouter {
         return _slide(ExerciseListPage(muscleGroup: muscleGroup));
 
       case AppRoutes.exerciseDetail:
-        final exerciseId = settings.arguments as String;
+        final exerciseId = settings.arguments;
+        if (exerciseId is! String || exerciseId.isEmpty) {
+          return _fade(
+            const Scaffold(
+              body: Center(
+                child: Text('Route not found: /exercises/detail'),
+              ),
+            ),
+          );
+        }
         return _slide(ExerciseDetailPage(exerciseId: exerciseId));
 
       default:

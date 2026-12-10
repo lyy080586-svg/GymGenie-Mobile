@@ -6,6 +6,8 @@
 /// - [authStreamProvider]: raw Supabase auth state stream
 library;
 
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
@@ -68,17 +70,21 @@ class AppAuthState {
       (user?.appMetadata['must_change_password'] == true) ||
       (user?.userMetadata?['must_change_password'] == true);
 
+  static const Object _unset = Object();
+
   AppAuthState copyWith({
     AuthStatus? status,
     sb.User? user,
     sb.Session? session,
-    String? errorMessage,
+    Object? errorMessage = _unset,
   }) {
     return AppAuthState(
       status: status ?? this.status,
       user: user ?? this.user,
       session: session ?? this.session,
-      errorMessage: errorMessage ?? this.errorMessage,
+      errorMessage: identical(errorMessage, _unset)
+          ? this.errorMessage
+          : errorMessage as String?,
     );
   }
 }
@@ -91,6 +97,7 @@ class AuthNotifier extends StateNotifier<AppAuthState> {
   }
 
   final AuthService _authService;
+  StreamSubscription<sb.AuthState>? _authSubscription;
 
   /// Check for an existing session on startup.
   void _init() {
@@ -106,7 +113,7 @@ class AuthNotifier extends StateNotifier<AppAuthState> {
     }
 
     // Listen for auth state changes.
-    _authService.authStateChanges.listen((event) {
+    _authSubscription = _authService.authStateChanges.listen((event) {
       final session = event.session;
       if (session != null) {
         state = AppAuthState(
@@ -118,6 +125,12 @@ class AuthNotifier extends StateNotifier<AppAuthState> {
         state = const AppAuthState(status: AuthStatus.unauthenticated);
       }
     });
+  }
+
+  @override
+  void dispose() {
+    unawaited(_authSubscription?.cancel());
+    super.dispose();
   }
 
   /// Sign in with email and password.

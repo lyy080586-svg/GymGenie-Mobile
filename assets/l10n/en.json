@@ -400,5 +400,8 @@
   "This workout day has no exercises.": "This workout day has no exercises.",
   "An exercise prescription is incomplete.": "An exercise prescription is incomplete.",
   "Mark each exercise before completing the workout.": "Mark each exercise before completing the workout.",
-  "Complete every prescribed set first.": "Complete every prescribed set first."
+  "Complete every prescribed set first.": "Complete every prescribed set first.",
+  "GymGenie could not start": "GymGenie could not start",
+  "Check your connection or configuration and try again.": "Check your connection or configuration and try again.",
+  "This feature is currently unavailable.": "This feature is currently unavailable."
 }
