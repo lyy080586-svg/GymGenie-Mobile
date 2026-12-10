@@ -144,8 +144,20 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   Future<void> _open(ChatConversation conversation) async {
     final generation = ++_openGeneration;
-    await _messageSubscription?.cancel();
-    await _messageDeletionSubscription?.cancel();
+    final previousMessages = _messageSubscription;
+    final previousDeletions = _messageDeletionSubscription;
+    _messageSubscription = null;
+    _messageDeletionSubscription = null;
+    if (previousMessages != null) {
+      unawaited(previousMessages.cancel().catchError((Object error) {
+        AppLogger.w('Chat message subscription cancel failed: $error');
+      }));
+    }
+    if (previousDeletions != null) {
+      unawaited(previousDeletions.cancel().catchError((Object error) {
+        AppLogger.w('Chat deletion subscription cancel failed: $error');
+      }));
+    }
     if (!mounted) return;
     final moderationAvailable = _isModerationAvailable;
     setState(() {
@@ -273,15 +285,26 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   Future<void> _backToList() async {
     _openGeneration++;
-    await _messageSubscription?.cancel();
-    await _messageDeletionSubscription?.cancel();
+    final messageSubscription = _messageSubscription;
+    final deletionSubscription = _messageDeletionSubscription;
     _messageSubscription = null;
     _messageDeletionSubscription = null;
-    if (!mounted) return;
-    setState(() {
-      _active = null;
-      _messages.clear();
-    });
+    if (mounted) {
+      setState(() {
+        _active = null;
+        _messages.clear();
+      });
+    }
+    if (messageSubscription != null) {
+      unawaited(messageSubscription.cancel().catchError((Object error) {
+        AppLogger.w('Chat message subscription cancel failed: $error');
+      }));
+    }
+    if (deletionSubscription != null) {
+      unawaited(deletionSubscription.cancel().catchError((Object error) {
+        AppLogger.w('Chat deletion subscription cancel failed: $error');
+      }));
+    }
   }
 
   void _appendMessage(ChatMessage message) {
