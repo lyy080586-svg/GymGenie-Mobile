@@ -229,14 +229,15 @@ class _GymGenieAppState extends ConsumerState<GymGenieApp> {
     });
 
     final preferences = ref.watch(appPreferencesProvider);
+    final locale = Locale(preferences.language);
     return MaterialApp(
       title: 'GymGenie',
       debugShowCheckedModeBanner: false,
       navigatorKey: _navigatorKey,
-      theme: AppTheme.lightTheme,
-      darkTheme: AppTheme.darkTheme,
+      theme: AppTheme.lightThemeFor(locale),
+      darkTheme: AppTheme.darkThemeFor(locale),
       themeMode: preferences.themeMode,
-      locale: Locale(preferences.language),
+      locale: locale,
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: const [
         AppLocalizations.delegate,

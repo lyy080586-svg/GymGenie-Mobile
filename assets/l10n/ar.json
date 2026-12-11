@@ -407,5 +407,6 @@
   "Complete every prescribed set first.": "أكمل كل المجموعات المحددة أولًا.",
   "GymGenie could not start": "تعذر تشغيل GymGenie",
   "Check your connection or configuration and try again.": "تحقق من اتصالك بالإنترنت أو إعدادات التطبيق ثم حاول مرة أخرى.",
-  "This feature is currently unavailable.": "هذه الميزة غير متاحة حالياً."
+  "This feature is currently unavailable.": "هذه الميزة غير متاحة حالياً.",
+  "System": "تلقائي (حسب النظام)"
 }

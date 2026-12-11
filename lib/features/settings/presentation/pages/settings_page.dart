@@ -563,6 +563,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       ),
                       items: [
                         DropdownMenuItem(
+                          value: ThemeMode.system,
+                          child: Text(context.l10n.text('System')),
+                        ),
+                        DropdownMenuItem(
                           value: ThemeMode.light,
                           child: Text(context.l10n.text('Light')),
                         ),
