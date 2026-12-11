@@ -4,15 +4,17 @@
 /// the app wrapped in a [ProviderScope] for Riverpod DI.
 library;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
-import 'package:gym_genie/core/auth/auth_providers.dart';
 import 'package:gym_genie/core/preferences/app_preferences.dart';
 import 'package:gym_genie/core/router/app_router.dart';
+import 'package:gym_genie/core/router/go_router_provider.dart';
 import 'package:gym_genie/core/services/hive_init.dart';
 import 'package:gym_genie/core/services/supabase_client_provider.dart';
 import 'package:gym_genie/core/theme/app_theme.dart';
@@ -197,43 +199,47 @@ class GymGenieApp extends ConsumerStatefulWidget {
   const GymGenieApp({
     super.key,
     this.initialRoute = AppRoutes.splash,
+    this.enableDebugRoutes = kDebugMode,
   });
 
   final String initialRoute;
+  final bool enableDebugRoutes;
 
   @override
   ConsumerState<GymGenieApp> createState() => _GymGenieAppState();
 }
 
 class _GymGenieAppState extends ConsumerState<GymGenieApp> {
-  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+  late final RouterRefreshNotifier _refreshNotifier;
+  late final GoRouter _router;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshNotifier = RouterRefreshNotifier(ref);
+    _router = createAppGoRouter(
+      ref: ref,
+      refreshListenable: _refreshNotifier,
+      initialLocation: widget.initialRoute,
+      enableDebugRoutes: widget.enableDebugRoutes,
+    );
+  }
+
+  @override
+  void dispose() {
+    _router.dispose();
+    _refreshNotifier.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    ref.listen<AppAuthState>(authNotifierProvider, (previous, next) {
-      final wasAuthenticated = previous?.status == AuthStatus.authenticated;
-      if (wasAuthenticated && next.status == AuthStatus.unauthenticated) {
-        _navigatorKey.currentState?.pushNamedAndRemoveUntil(
-          AppRoutes.login,
-          (route) => false,
-        );
-      } else if (next.status == AuthStatus.authenticated &&
-          next.mustChangePassword &&
-          previous?.mustChangePassword != true) {
-        _navigatorKey.currentState?.pushNamedAndRemoveUntil(
-          AppRoutes.resetPassword,
-          (route) => false,
-          arguments: const {'isMandatory': true},
-        );
-      }
-    });
-
     final preferences = ref.watch(appPreferencesProvider);
     final locale = Locale(preferences.language);
-    return MaterialApp(
+    return MaterialApp.router(
       title: 'GymGenie',
       debugShowCheckedModeBanner: false,
-      navigatorKey: _navigatorKey,
+      routerConfig: _router,
       theme: AppTheme.lightThemeFor(locale),
       darkTheme: AppTheme.darkThemeFor(locale),
       themeMode: preferences.themeMode,
@@ -243,11 +249,6 @@ class _GymGenieAppState extends ConsumerState<GymGenieApp> {
         AppLocalizations.delegate,
         ...GlobalMaterialLocalizations.delegates,
       ],
-      initialRoute: widget.initialRoute,
-      onGenerateInitialRoutes: (initialRoute) => [
-        AppRouter.generateRoute(RouteSettings(name: initialRoute)),
-      ],
-      onGenerateRoute: AppRouter.generateRoute,
     );
   }
 }

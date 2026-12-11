@@ -119,7 +119,7 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage> {
         SizedBox(
           width: double.infinity,
           child: ElevatedButton(
-            onPressed: () => Navigator.of(context).pushReplacementNamed(
+            onPressed: () => context.navReplace(
               AppRoutes.login,
             ),
             child: Text(context.l10n.text('Back to Sign In')),

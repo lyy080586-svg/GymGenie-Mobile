@@ -46,15 +46,15 @@ class _SplashPageState extends ConsumerState<SplashPage>
     final authState = ref.read(authNotifierProvider);
     if (authState.status == AuthStatus.authenticated) {
       if (authState.mustChangePassword) {
-        Navigator.of(context).pushReplacementNamed(
-          AppRoutes.resetPassword,
-          arguments: {'isMandatory': true},
+        context.navReplace(
+          '${AppRoutes.resetPassword}?mandatory=true',
+          extra: const {'isMandatory': true},
         );
         return;
       }
-      Navigator.of(context).pushReplacementNamed(AppRoutes.home);
+      context.navReplace(AppRoutes.home);
     } else {
-      Navigator.of(context).pushReplacementNamed(AppRoutes.login);
+      context.navReplace(AppRoutes.login);
     }
   }
 

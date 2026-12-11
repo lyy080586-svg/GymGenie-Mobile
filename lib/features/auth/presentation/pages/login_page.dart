@@ -48,12 +48,12 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     ref.listen<AppAuthState>(authNotifierProvider, (prev, next) {
       if (next.status == AuthStatus.authenticated) {
         if (next.mustChangePassword) {
-          Navigator.of(context).pushReplacementNamed(
-            AppRoutes.resetPassword,
-            arguments: {'isMandatory': true},
+          context.navReplace(
+            '${AppRoutes.resetPassword}?mandatory=true',
+            extra: const {'isMandatory': true},
           );
         } else {
-          Navigator.of(context).pushReplacementNamed(AppRoutes.home);
+          context.navReplace(AppRoutes.home);
         }
       }
       if (next.errorMessage != null) {
@@ -171,7 +171,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                   Align(
                     alignment: Alignment.centerRight,
                     child: TextButton(
-                      onPressed: () => Navigator.of(context).pushNamed(
+                      onPressed: () => context.navPush(
                         AppRoutes.forgotPassword,
                       ),
                       child: Text(

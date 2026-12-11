@@ -1,11 +1,15 @@
-/// GymGenie — App Router
+/// GymGenie — App Routes and Navigation Compatibility Layer.
 ///
-/// Defines all named routes and the navigation logic.
-/// Uses a simple custom router with [MaterialPageRoute].
+/// Defines centralized route paths, legacy [AppRouter.generateRoute] fallback
+/// for isolated widget tests, and [AppNavX] helpers that delegate to [GoRouter]
+/// when present and fall back to [Navigator] otherwise.
 library;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
+import 'package:gym_genie/core/design_system/gallery/component_gallery_page.dart';
 import 'package:gym_genie/features/auth/presentation/pages/forgot_password_page.dart';
 import 'package:gym_genie/features/auth/presentation/pages/login_page.dart';
 import 'package:gym_genie/features/auth/presentation/pages/reset_password_page.dart';
@@ -15,7 +19,7 @@ import 'package:gym_genie/features/home/presentation/pages/home_page.dart';
 import 'package:gym_genie/features/settings/presentation/pages/settings_page.dart';
 import 'package:gym_genie/features/splash/presentation/pages/splash_page.dart';
 
-/// Centralized route name constants.
+/// Centralized route path constants.
 abstract final class AppRoutes {
   static const String splash = '/';
   static const String login = '/login';
@@ -25,9 +29,74 @@ abstract final class AppRoutes {
   static const String settings = '/settings';
   static const String exerciseList = '/exercises';
   static const String exerciseDetail = '/exercises/detail';
+
+  // Owner stateful tabs
+  static const String ownerOverview = '/owner/overview';
+  static const String ownerPeople = '/owner/people';
+  static const String ownerSubscriptions = '/owner/subscriptions';
+  static const String ownerChat = '/owner/chat';
+
+  // Trainer stateful tabs
+  static const String trainerToday = '/trainer/today';
+  static const String trainerTrainees = '/trainer/trainees';
+  static const String trainerPlans = '/trainer/plans';
+  static const String trainerChat = '/trainer/chat';
+
+  // Trainee stateful tabs
+  static const String traineeHome = '/trainee/home';
+  static const String traineeWorkout = '/trainee/workout';
+  static const String traineeNutrition = '/trainee/nutrition';
+  static const String traineeProgress = '/trainee/progress';
+  static const String traineeChat = '/trainee/chat';
+
+  // Debug-only design system gallery
+  static const String debugGallery = '/debug/gallery';
+
+  static String homeForRole(String? role) => switch (role) {
+        'owner' => ownerOverview,
+        'trainer' => trainerToday,
+        'trainee' => traineeHome,
+        _ => home,
+      };
 }
 
-/// Generates [Route] objects for named navigation.
+/// Safe navigation helpers that work inside both `MaterialApp.router`
+/// ([GoRouter]) and standalone `MaterialApp` widget test harnesses.
+extension AppNavX on BuildContext {
+  void navGo(String location, {Object? extra}) {
+    final router = GoRouter.maybeOf(this);
+    if (router != null) {
+      router.go(location, extra: extra);
+      return;
+    }
+    Navigator.of(this).pushNamedAndRemoveUntil(
+      location,
+      (route) => false,
+      arguments: extra,
+    );
+  }
+
+  void navReplace(String location, {Object? extra}) {
+    final router = GoRouter.maybeOf(this);
+    if (router != null) {
+      router.go(location, extra: extra);
+      return;
+    }
+    Navigator.of(this).pushReplacementNamed(location, arguments: extra);
+  }
+
+  void navPush(String location, {Object? extra}) {
+    final router = GoRouter.maybeOf(this);
+    if (router != null) {
+      router.push(location, extra: extra);
+      return;
+    }
+    Navigator.of(this).pushNamed(location, arguments: extra);
+  }
+}
+
+/// Legacy route generator kept for isolated widget tests that do not mount
+/// [GoRouter].
 abstract final class AppRouter {
   static Route<dynamic> generateRoute(RouteSettings settings) {
     switch (settings.name) {
@@ -68,6 +137,9 @@ abstract final class AppRouter {
         }
         return _slide(ExerciseDetailPage(exerciseId: exerciseId));
 
+      case AppRoutes.debugGallery when kDebugMode:
+        return _slide(const ComponentGalleryPage());
+
       default:
         return _fade(
           Scaffold(
@@ -79,34 +151,30 @@ abstract final class AppRouter {
     }
   }
 
-  /// Fade transition for top-level screens.
   static PageRouteBuilder<T> _fade<T>(Widget page) {
     return PageRouteBuilder<T>(
       pageBuilder: (_, __, ___) => page,
       transitionsBuilder: (_, animation, __, child) {
         return FadeTransition(opacity: animation, child: child);
       },
-      transitionDuration: const Duration(milliseconds: 300),
+      transitionDuration: const Duration(milliseconds: 220),
     );
   }
 
-  /// Slide-from-right transition for push navigation.
   static PageRouteBuilder<T> _slide<T>(Widget page) {
     return PageRouteBuilder<T>(
       pageBuilder: (_, __, ___) => page,
-      transitionsBuilder: (_, animation, __, child) {
+      transitionsBuilder: (context, animation, __, child) {
+        final isRtl = Directionality.of(context) == TextDirection.rtl;
+        final begin = Offset(isRtl ? -1.0 : 1.0, 0.0);
+        final tween = Tween(begin: begin, end: Offset.zero)
+            .chain(CurveTween(curve: Curves.easeOutCubic));
         return SlideTransition(
-          position: Tween<Offset>(
-            begin: const Offset(1, 0),
-            end: Offset.zero,
-          ).animate(CurvedAnimation(
-            parent: animation,
-            curve: Curves.easeOutCubic,
-          )),
+          position: animation.drive(tween),
           child: child,
         );
       },
-      transitionDuration: const Duration(milliseconds: 300),
+      transitionDuration: const Duration(milliseconds: 240),
     );
   }
 }

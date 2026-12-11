@@ -88,9 +88,9 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
         final currentSession = authState.session;
         if (mounted) {
           if (currentSession != null) {
-            Navigator.of(context).pushReplacementNamed(AppRoutes.home);
+            context.navReplace(AppRoutes.home);
           } else {
-            Navigator.of(context).pushReplacementNamed(AppRoutes.login);
+            context.navReplace(AppRoutes.login);
           }
         }
       case ApiFailure(:final exception):
@@ -117,7 +117,7 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
                 onPressed: () async {
                   await ref.read(authNotifierProvider.notifier).signOut();
                   if (context.mounted) {
-                    Navigator.of(context).pushReplacementNamed(AppRoutes.login);
+                    context.navReplace(AppRoutes.login);
                   }
                 },
                 child: Text(context.l10n.text('Sign Out')),

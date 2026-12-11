@@ -20,9 +20,9 @@ class ExerciseCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
-      onTap: () => Navigator.of(context).pushNamed(
+      onTap: () => context.navPush(
         AppRoutes.exerciseDetail,
-        arguments: exercise.id,
+        extra: exercise.id,
       ),
       child: Container(
         margin: const EdgeInsets.only(bottom: AppTheme.spacingMd),
