@@ -475,5 +475,14 @@
   "Could not load your trainees.": "تعذر تحميل قائمة المتدربين.",
   "Open chat": "فتح المحادثة",
   "No subscriptions need immediate attention.": "لا توجد اشتراكات تحتاج إلى إجراء فوري.",
-  "Subscriptions needing review": "الاشتراكات التي تحتاج إلى مراجعة"
+  "Subscriptions needing review": "الاشتراكات التي تحتاج إلى مراجعة",
+  "Overview": "نظرة عامة",
+  "Subscriptions": "الاشتراكات",
+  "Chat": "المحادثات",
+  "Trainers": "المدربون",
+  "Trainees": "المتدربون",
+  "Plans": "الخطط",
+  "My trainees": "متدربوّي",
+  "Home": "الرئيسية",
+  "Nutrition": "التغذية"
 }

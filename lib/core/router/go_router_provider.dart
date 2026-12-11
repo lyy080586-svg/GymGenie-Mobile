@@ -300,6 +300,8 @@ GoRouter createAppGoRouter({
                         displayNameFromProfile(profile, context.l10n);
                     return OwnerOverviewPage(
                       displayName: displayName,
+                      onReviewSubscriptions: () =>
+                          context.go(AppRoutes.ownerSubscriptions),
                       onSelect: (index) {
                         if (index == 1) {
                           ref.read(ownerPeopleSegmentProvider.notifier).state =

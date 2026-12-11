@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:gym_genie/core/design_system/design_system.dart';
 import 'package:gym_genie/core/theme/app_theme.dart';
 import 'package:gym_genie/features/trainee/data/trainee_plan_service.dart';
 import 'package:gym_genie/features/trainee/domain/workout_session_models.dart';
@@ -7,14 +9,22 @@ import 'package:gym_genie/features/trainee/presentation/pages/workout_execution_
 import 'package:gym_genie/l10n/app_localizations.dart';
 
 class TraineeFoundationPage extends ConsumerStatefulWidget {
-  const TraineeFoundationPage({required this.section, super.key});
-  final int section; // 0 dashboard, 1 workout, 2 nutrition
+  const TraineeFoundationPage({
+    required this.section,
+    super.key,
+    this.nowOverride,
+  });
+
+  final int section; // 0 dashboard (Phase 2 sample), 1 workout, 2 nutrition
+  final DateTime? nowOverride;
+
   @override
   ConsumerState<TraineeFoundationPage> createState() => _State();
 }
 
 class _State extends ConsumerState<TraineeFoundationPage> {
   late Future<(List<Map<String, dynamic>>, List<Map<String, dynamic>>)> _data;
+
   @override
   void initState() {
     super.initState();
@@ -38,17 +48,29 @@ class _State extends ConsumerState<TraineeFoundationPage> {
         future: _data,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+            return const GgSkeletonList(showSpinner: true, itemCount: 3);
           }
           if (snapshot.hasError) {
+            final error = snapshot.error!;
+            final tokens = context.tokens;
+            final l10n = context.l10n;
             return Center(
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Text(context.l10n.text('Plans could not be loaded.')),
-              TextButton.icon(
-                  onPressed: _retry,
-                  icon: const Icon(Icons.refresh),
-                  label: Text(context.l10n.text('Retry'))),
-            ]));
+              child: SingleChildScrollView(
+                padding: EdgeInsetsDirectional.all(tokens.spacingMd),
+                child: isLikelyOfflineError(error)
+                    ? GgOfflineState(
+                        title: l10n.text('Plans could not be loaded.'),
+                        actionLabel: l10n.text('Retry'),
+                        onRetry: _retry,
+                      )
+                    : GgErrorState(
+                        title: l10n.text('Plans could not be loaded.'),
+                        message: l10n.text('Please try again in a moment.'),
+                        actionLabel: l10n.text('Retry'),
+                        onRetry: _retry,
+                      ),
+              ),
+            );
           }
           final workouts = snapshot.data!.$1;
           final nutrition = snapshot.data!.$2;
@@ -58,9 +80,17 @@ class _State extends ConsumerState<TraineeFoundationPage> {
         },
       );
 
-  Widget _dashboard(BuildContext context, List<Map<String, dynamic>> workouts,
-      List<Map<String, dynamic>> nutrition) {
-    final today = DateTime.now().weekday % 7;
+  Widget _dashboard(
+    BuildContext context,
+    List<Map<String, dynamic>> workouts,
+    List<Map<String, dynamic>> nutrition,
+  ) {
+    final tokens = context.tokens;
+    final textTheme = Theme.of(context).textTheme;
+    final l10n = context.l10n;
+    final now = widget.nowOverride ?? DateTime.now();
+    final today = now.weekday % 7;
+
     final todayWorkout = workouts
         .where(_isPlanCurrent)
         .expand((p) => _records(p['workout_days']).map((d) => (p, d)))
@@ -72,57 +102,218 @@ class _State extends ConsumerState<TraineeFoundationPage> {
             todayWorkout.first.$1,
             todayWorkout.first.$2,
           );
-    return ListView(
-        padding: const EdgeInsets.all(AppTheme.spacingMd),
-        children: [
-          Text(context.l10n.text('Your training'),
-              style: Theme.of(context).textTheme.headlineSmall),
-          const SizedBox(height: 12),
-          _sectionCard(
-              context,
-              'Today’s workout',
-              todayWorkout.isEmpty
-                  ? 'No workout is scheduled for today.'
-                  : (todayWorkout.first.$2['name'] as String?)?.isNotEmpty ==
-                          true
-                      ? todayWorkout.first.$2['name'] as String
-                      : todayWorkout.first.$1['name'] as String? ??
-                          context.l10n.text('Workout plan'),
-              Icons.fitness_center,
-              onTap: todaysSelection == null
-                  ? null
-                  : () => _openWorkout(context, todaysSelection)),
-          if (todaysSelection != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: AppTheme.spacingSm),
-              child: Align(
-                alignment: AlignmentDirectional.centerEnd,
-                child: FilledButton.icon(
-                  onPressed: () => _openWorkout(context, todaysSelection),
-                  icon: const Icon(Icons.play_arrow),
-                  label: Text(context.l10n.text('Start workout')),
+    final todayExercises = todayWorkout.isEmpty
+        ? const <Map<String, dynamic>>[]
+        : _records(todayWorkout.first.$2['workout_plan_exercises']);
+    final primaryNutrition = nutrition.isEmpty ? null : nutrition.first;
+    final todayWorkoutName = todayWorkout.isEmpty
+        ? l10n.text('No workout is scheduled for today.')
+        : (todayWorkout.first.$2['name'] as String?)?.isNotEmpty == true
+            ? todayWorkout.first.$2['name'] as String
+            : todayWorkout.first.$1['name'] as String? ??
+                l10n.text('Workout plan');
+
+    return RefreshIndicator(
+      onRefresh: _retry,
+      child: Align(
+        alignment: AlignmentDirectional.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 840),
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: EdgeInsetsDirectional.all(tokens.spacingMd),
+            children: [
+              // Today's workout hero card (visible without extra taps)
+              GgCard(
+                variant: GgCardVariant.highlighted,
+                padding: EdgeInsetsDirectional.all(tokens.spacingLg),
+                onTap: todaysSelection == null
+                    ? null
+                    : () => _openWorkout(context, todaysSelection),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        GgStatusChip(
+                          label: l10n.text('Today’s workout'),
+                          tone: todaysSelection != null
+                              ? GgStatusTone.energy
+                              : GgStatusTone.neutral,
+                          icon: Icons.fitness_center_rounded,
+                        ),
+                      ],
+                    ),
+                    SizedBox(height: tokens.spacingSmMd),
+                    Text(
+                      l10n.text('Your training'),
+                      style: textTheme.labelMedium?.copyWith(
+                        color: tokens.onSurfaceMuted,
+                      ),
+                    ),
+                    SizedBox(height: tokens.spacingXs),
+                    Text(
+                      todayWorkoutName,
+                      style: textTheme.headlineSmall?.copyWith(
+                        color: tokens.onSurface,
+                      ),
+                    ),
+                    if (todayExercises.isNotEmpty) ...[
+                      SizedBox(height: tokens.spacingSmMd),
+                      Text(
+                        l10n.text("Today's exercises"),
+                        style: textTheme.labelMedium?.copyWith(
+                          color: tokens.onSurfaceMuted,
+                        ),
+                      ),
+                      SizedBox(height: tokens.spacingXs),
+                      for (var i = 0;
+                          i < todayExercises.length && i < 3;
+                          i++)
+                        GgListRow(
+                          padding: EdgeInsetsDirectional.symmetric(
+                            vertical: tokens.spacingXs,
+                          ),
+                          leading: Icon(
+                            Icons.check_circle_outline_rounded,
+                            size: 18,
+                            color: tokens.primary,
+                          ),
+                          title: todayExercises[i]['exercise']?['name']
+                                  as String? ??
+                              l10n.text('Exercise unavailable'),
+                          trailing: GgStatusChip(
+                            label:
+                                '${todayExercises[i]['sets'] ?? '—'} × ${todayExercises[i]['repetitions'] ?? '—'}',
+                            tone: GgStatusTone.info,
+                          ),
+                          showDivider:
+                              i < todayExercises.length - 1 && i < 2,
+                        ),
+                    ],
+                    if (todaysSelection != null) ...[
+                      SizedBox(height: tokens.spacingMd),
+                      GgButton(
+                        label: l10n.text('Start workout'),
+                        icon: Icons.play_arrow_rounded,
+                        expand: true,
+                        onPressed: () =>
+                            _openWorkout(context, todaysSelection),
+                      ),
+                    ],
+                  ],
                 ),
               ),
-            ),
-          _sectionCard(
-              context,
-              'Nutrition plan',
-              nutrition.isEmpty
-                  ? 'No nutrition plan is assigned.'
-                  : nutrition.first['name'] as String? ??
-                      context.l10n.text('Nutrition plan'),
-              Icons.restaurant),
-          _sectionCard(
-              context,
-              'Assigned plans',
-              context.l10n.traineePlanCounts(
-                  workouts: workouts.length, nutrition: nutrition.length),
-              Icons.assignment_outlined),
-        ]);
+              SizedBox(height: tokens.spacingMd),
+
+              // Nutrition card with inline daily targets
+              GgCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: tokens.successContainer,
+                            borderRadius:
+                                BorderRadius.circular(tokens.radiusSm),
+                          ),
+                          child: Icon(
+                            Icons.restaurant_outlined,
+                            size: 20,
+                            color: tokens.onSuccessContainer,
+                          ),
+                        ),
+                        SizedBox(width: tokens.spacingSmMd),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                l10n.text('Nutrition plan'),
+                                style: textTheme.labelMedium?.copyWith(
+                                  color: tokens.onSurfaceMuted,
+                                ),
+                              ),
+                              Text(
+                                primaryNutrition == null
+                                    ? l10n.text(
+                                        'No nutrition plan is assigned.',
+                                      )
+                                    : primaryNutrition['name'] as String? ??
+                                        l10n.text('Nutrition plan'),
+                                style: textTheme.titleMedium,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (primaryNutrition != null) ...[
+                      SizedBox(height: tokens.spacingSmMd),
+                      Wrap(
+                        spacing: tokens.spacingSm,
+                        runSpacing: tokens.spacingXs,
+                        children: [
+                          GgStatusChip(
+                            label:
+                                '${primaryNutrition['daily_calorie_target'] ?? '—'} ${l10n.text('kcal')}',
+                            tone: GgStatusTone.energy,
+                          ),
+                          GgStatusChip(
+                            label:
+                                '${l10n.text('Protein')}: ${primaryNutrition['daily_protein_target'] ?? '—'} ${l10n.text('g')}',
+                            tone: GgStatusTone.success,
+                          ),
+                          GgStatusChip(
+                            label:
+                                '${l10n.text('Carbohydrates')}: ${primaryNutrition['daily_carbs_target'] ?? '—'} ${l10n.text('g')}',
+                            tone: GgStatusTone.info,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              SizedBox(height: tokens.spacingMd),
+
+              // Assigned plans summary
+              GgCard(
+                child: GgListRow(
+                  leading: Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: tokens.primaryContainer,
+                      borderRadius: BorderRadius.circular(tokens.radiusSm),
+                    ),
+                    child: Icon(
+                      Icons.assignment_outlined,
+                      size: 20,
+                      color: tokens.onPrimaryContainer,
+                    ),
+                  ),
+                  title: l10n.text('Assigned plans'),
+                  subtitle: l10n.traineePlanCounts(
+                    workouts: workouts.length,
+                    nutrition: nutrition.length,
+                  ),
+                ),
+              ),
+              SizedBox(height: tokens.spacingLg),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   bool _isPlanCurrent(Map<String, dynamic> plan) {
-    final now = DateTime.now();
+    final now = widget.nowOverride ?? DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final start = DateTime.tryParse('${plan['start_date'] ?? ''}');
     final end = DateTime.tryParse('${plan['end_date'] ?? ''}');
@@ -242,6 +433,7 @@ class _State extends ConsumerState<TraineeFoundationPage> {
           padding: const EdgeInsets.all(AppTheme.spacingLg),
           child:
               Text(context.l10n.text(message), textAlign: TextAlign.center)));
+
   List<Map<String, dynamic>> _records(Object? value) =>
       List<Map<String, dynamic>>.from(value as List? ?? const []);
 
@@ -258,16 +450,6 @@ class _State extends ConsumerState<TraineeFoundationPage> {
     }
     return details.join('\n');
   }
-
-  Widget _sectionCard(
-          BuildContext context, String title, String content, IconData icon,
-          {VoidCallback? onTap}) =>
-      Card(
-          child: ListTile(
-              leading: Icon(icon, color: context.tokens.primary),
-              title: Text(context.l10n.text(title)),
-              subtitle: Text(context.l10n.text(content)),
-              onTap: onTap));
 
   void _openWorkout(BuildContext context, WorkoutPlanSelection selection) {
     Navigator.of(context).push(MaterialPageRoute<void>(

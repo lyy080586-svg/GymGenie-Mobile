@@ -58,25 +58,25 @@ class _ComponentGalleryPageState extends State<ComponentGalleryPage> {
                 ),
                 _ColorSwatch(
                   label: l10n.text('Success'),
-                  hex: 'Success',
+                  hex: '#15803D',
                   color: tokens.successContainer,
                   onColor: tokens.onSuccessContainer,
                 ),
                 _ColorSwatch(
                   label: l10n.text('Warning'),
-                  hex: 'Warning',
+                  hex: '#92400E',
                   color: tokens.warningContainer,
                   onColor: tokens.onWarningContainer,
                 ),
                 _ColorSwatch(
                   label: l10n.text('Danger'),
-                  hex: 'Danger',
+                  hex: '#DC2626',
                   color: tokens.errorContainer,
                   onColor: tokens.onErrorContainer,
                 ),
                 _ColorSwatch(
                   label: l10n.text('Surface'),
-                  hex: 'Slate',
+                  hex: '#F1F5F9',
                   color: tokens.surfaceVariant,
                   onColor: tokens.onSurface,
                 ),
@@ -255,11 +255,15 @@ class _ComponentGalleryPageState extends State<ComponentGalleryPage> {
                 SizedBox(height: tokens.spacingMd),
                 const Divider(),
                 GgListRow(
-                  leading: const GgAvatar(
-                    name: 'Nadia Hassan',
+                  leading: GgAvatar(
+                    name: Localizations.localeOf(context).languageCode == 'ar'
+                        ? 'نادية حسن'
+                        : 'Nadia Hassan',
                     showOnlineDot: true,
                   ),
-                  title: 'Nadia Hassan',
+                  title: Localizations.localeOf(context).languageCode == 'ar'
+                      ? 'نادية حسن'
+                      : 'Nadia Hassan',
                   subtitle: l10n.text('Certified Trainer'),
                   trailing: GgStatusChip(
                     label: l10n.text('Active'),
@@ -395,6 +399,7 @@ class _ColorSwatch extends StatelessWidget {
             hex,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
+            textDirection: TextDirection.ltr,
             style: textTheme.labelSmall?.copyWith(
               color: onColor.withValues(alpha: 0.85),
             ),

@@ -471,5 +471,14 @@
   "Could not load your trainees.": "Could not load your trainees.",
   "Open chat": "Open chat",
   "No subscriptions need immediate attention.": "No subscriptions need immediate attention.",
-  "Subscriptions needing review": "Subscriptions needing review"
+  "Subscriptions needing review": "Subscriptions needing review",
+  "Overview": "Overview",
+  "Subscriptions": "Subscriptions",
+  "Chat": "Chat",
+  "Trainers": "Trainers",
+  "Trainees": "Trainees",
+  "Plans": "Plans",
+  "My trainees": "My trainees",
+  "Home": "Home",
+  "Nutrition": "Nutrition"
 }
