@@ -122,6 +122,39 @@ class TrainerPlanService {
       'sort_order,workout_plan_exercises(id,workout_day_id,exercise_id,sets,'
       'repetitions,sort_order,notes,exercise:exercises($exerciseColumns)))';
 
+  /// Normalizes Arabic-Indic (`٠-٩`), Eastern Arabic-Indic (`۰-۹`), and Arabic
+  /// decimal separator (`٫`) digits to ASCII so numeric inputs work in Arabic.
+  static String normalizeNumericInput(String raw) {
+    const arabicIndic = '٠١٢٣٤٥٦٧٨٩';
+    const easternArabic = '۰۱۲۳۴۵۶۷۸۹';
+    final buffer = StringBuffer();
+    for (final rune in raw.trim().runes) {
+      final ch = String.fromCharCode(rune);
+      final idxArabic = arabicIndic.indexOf(ch);
+      if (idxArabic >= 0) {
+        buffer.write(idxArabic);
+        continue;
+      }
+      final idxEastern = easternArabic.indexOf(ch);
+      if (idxEastern >= 0) {
+        buffer.write(idxEastern);
+        continue;
+      }
+      if (ch == '٫' || ch == ',') {
+        buffer.write('.');
+        continue;
+      }
+      buffer.write(ch);
+    }
+    return buffer.toString();
+  }
+
+  static int? parseNormalizedInt(String raw) =>
+      int.tryParse(normalizeNumericInput(raw));
+
+  static double? parseNormalizedDouble(String raw) =>
+      double.tryParse(normalizeNumericInput(raw));
+
   static List<String> reorderedIds(List<String> ids, int from, int to) {
     if (ids.toSet().length != ids.length ||
         from < 0 ||
@@ -258,11 +291,15 @@ class TrainerPlanService {
           .from('workout_days')
           .insert({...payload, 'workout_plan_id': planId});
     } else {
-      await client
+      final rows = await client
           .from('workout_days')
           .update(payload)
           .eq('id', id)
-          .eq('workout_plan_id', planId);
+          .eq('workout_plan_id', planId)
+          .select('id');
+      if ((rows as List).length != 1) {
+        throw const TrainerPlanFailure('Workout day update was not confirmed.');
+      }
     }
   }
 
@@ -408,11 +445,15 @@ class TrainerPlanService {
           .from('workout_plan_exercises')
           .insert({...payload, 'workout_day_id': dayId});
     } else {
-      await client
+      final rows = await client
           .from('workout_plan_exercises')
           .update(payload)
           .eq('id', id)
-          .eq('workout_day_id', dayId);
+          .eq('workout_day_id', dayId)
+          .select('id');
+      if ((rows as List).length != 1) {
+        throw const TrainerPlanFailure('Exercise update was not confirmed.');
+      }
     }
   }
 
