@@ -553,5 +553,15 @@
   "Authentication error. Please sign in again.": "حدث خطأ في المصادقة. يرجى تسجيل الدخول مرة أخرى.",
   "File operation failed. Please try again.": "فشلت عملية الملف. يرجى المحاولة مرة أخرى.",
   "Connection error. Check your internet connection and try again.": "تعذر الاتصال بالإنترنت. تحقق من اتصالك وحاول مرة أخرى.",
-  "Something went wrong while saving your changes. Please try again.": "حدث خطأ أثناء تنفيذ الطلب. يرجى المحاولة مرة أخرى."
+  "Something went wrong while saving your changes. Please try again.": "حدث خطأ أثناء تنفيذ الطلب. يرجى المحاولة مرة أخرى.",
+  "Resume": "استئناف",
+  "Pause": "إيقاف مؤقت",
+  "No subscriptions yet": "لا توجد اشتراكات بعد",
+  "Cancelled": "ملغى",
+  "Created": "تم الإنشاء",
+  "Renewed": "تم التجديد",
+  "Resumed": "تم الاستئناف",
+  "Updated": "تم التحديث",
+  "Password Change Required": "يلزم تغيير كلمة المرور",
+  "Your password was reset by an administrator. You must set a new password before accessing your account.": "تمت إعادة تعيين كلمة مرورك بواسطة المشرف. يجب تعيين كلمة مرور جديدة قبل الدخول إلى حسابك."
 }

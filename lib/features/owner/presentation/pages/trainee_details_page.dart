@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:gym_genie/core/design_system/design_system.dart';
 
 import 'package:gym_genie/core/services/supabase_client_provider.dart';
 import 'package:gym_genie/core/theme/app_theme.dart';
@@ -742,12 +743,10 @@ class _SubscriptionCard extends StatelessWidget {
     final status = subscription['status'] as String? ?? 'unknown';
     final start = _parseDate(subscription['start_date']);
     final end = _parseDate(subscription['end_date']);
-    final remaining = end == null
-        ? null
-        : end
-            .difference(DateUtils.dateOnly(DateTime.now()))
-            .inDays
-            .clamp(0, 99999);
+    final remaining = end
+        ?.difference(DateUtils.dateOnly(DateTime.now()))
+        .inDays
+        .clamp(0, 99999);
     final canChange = status == 'active' || status == 'paused';
     return Card(
       margin: const EdgeInsets.only(bottom: AppTheme.spacingSm),
@@ -808,7 +807,9 @@ class _SubscriptionCard extends StatelessWidget {
                   onPressed: status == 'paused' ? onResume : onPause,
                   icon:
                       Icon(status == 'paused' ? Icons.play_arrow : Icons.pause),
-                  label: Text(status == 'paused' ? 'Resume' : 'Pause'),
+                  label: Text(
+                    context.l10n.text(status == 'paused' ? 'Resume' : 'Pause'),
+                  ),
                 ),
                 TextButton.icon(
                   onPressed: onCancel,
@@ -835,16 +836,15 @@ class _StatusChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = switch (status) {
-      'active' => context.tokens.success,
-      'paused' => context.tokens.warning,
-      'cancelled' || 'expired' => context.tokens.onSurfaceMuted,
-      _ => context.tokens.outlineStrong,
+    final tone = switch (status) {
+      'active' => GgStatusTone.success,
+      'paused' => GgStatusTone.warning,
+      'expired' => GgStatusTone.danger,
+      _ => GgStatusTone.neutral,
     };
-    return Chip(
-      visualDensity: VisualDensity.compact,
-      label: Text(_statusLabel(status)),
-      side: BorderSide(color: color.withValues(alpha: .35)),
+    return GgStatusChip(
+      label: context.l10n.text(_statusLabel(status)),
+      tone: tone,
     );
   }
 }
@@ -859,7 +859,7 @@ class _EmptySubscriptions extends StatelessWidget {
             children: [
               const Icon(Icons.event_busy_outlined, size: 38),
               const SizedBox(height: AppTheme.spacingSm),
-              Text('No subscriptions yet',
+              Text(context.l10n.text('No subscriptions yet'),
                   style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: AppTheme.spacingXs),
               Text(context.l10n

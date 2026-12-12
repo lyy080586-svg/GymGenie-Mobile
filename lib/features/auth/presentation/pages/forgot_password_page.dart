@@ -53,9 +53,10 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage> {
         setState(() => _isSubmitted = true);
       case ApiFailure(:final exception):
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(context.l10n.error(exception.message)),
-            backgroundColor: context.tokens.error,
+          AppTheme.feedbackSnackBar(
+            context,
+            message: context.l10n.error(exception.message),
+            isError: true,
           ),
         );
     }
@@ -94,13 +95,13 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage> {
           width: 72,
           height: 72,
           decoration: BoxDecoration(
-            color: context.tokens.success.withOpacity(0.12),
+            color: context.tokens.successContainer,
             shape: BoxShape.circle,
           ),
           child: Icon(
             Icons.mark_email_read_outlined,
             size: 36,
-            color: context.tokens.success,
+            color: context.tokens.onSuccessContainer,
           ),
         ),
         const SizedBox(height: AppTheme.spacingLg),
@@ -180,7 +181,7 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage> {
             decoration: InputDecoration(
               labelText: context.l10n.text('Email Address'),
               hintText: context.l10n.text('Email example'),
-              prefixIcon: Icon(Icons.email_outlined),
+              prefixIcon: const Icon(Icons.email_outlined),
             ),
             validator: (value) {
               if (value == null || value.trim().isEmpty) {
@@ -200,12 +201,12 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage> {
             child: ElevatedButton(
               onPressed: _isLoading ? null : _handleReset,
               child: _isLoading
-                  ? const SizedBox(
+                  ? SizedBox(
                       height: 20,
                       width: 20,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
-                        color: Colors.white,
+                        color: context.tokens.onSurfaceMuted,
                       ),
                     )
                   : Text(context.l10n.text('Send Reset Link')),

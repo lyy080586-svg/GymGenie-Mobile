@@ -549,7 +549,7 @@ abstract final class AppTheme {
     surface: GymGeniePalette.surface900,
     surfaceVariant: GymGeniePalette.surface800,
     background: GymGeniePalette.surface950,
-    error: GymGeniePalette.danger600,
+    error: GymGeniePalette.danger400,
     success: GymGeniePalette.success400,
     warning: GymGeniePalette.warning400,
     onPrimary: Colors.white,
@@ -557,7 +557,7 @@ abstract final class AppTheme {
     onEnergy: GymGeniePalette.surface950,
     onSurface: GymGeniePalette.surface100,
     onSurfaceMuted: GymGeniePalette.surface400,
-    onError: Colors.white,
+    onError: GymGeniePalette.surface950,
     onSuccess: GymGeniePalette.surface950,
     onWarning: GymGeniePalette.surface950,
     primaryContainer: GymGeniePalette.primary950,
@@ -646,7 +646,7 @@ abstract final class AppTheme {
     surface: Colors.white,
     surfaceVariant: GymGeniePalette.surface100,
     background: GymGeniePalette.surface50,
-    error: GymGeniePalette.danger600,
+    error: GymGeniePalette.danger700,
     success: GymGeniePalette.success700,
     warning: GymGeniePalette.warning800,
     onPrimary: Colors.white,
@@ -749,6 +749,29 @@ abstract final class AppTheme {
     final theme = Theme.of(context);
     return theme.extension<GymGenieTokens>() ??
         (theme.brightness == Brightness.dark ? darkTokens : lightTokens);
+  }
+
+  /// Accessible floating feedback SnackBar using semantic container/on-container
+  /// pairs (>= 6.0:1 contrast in both light and dark themes).
+  static SnackBar feedbackSnackBar(
+    BuildContext context, {
+    required String message,
+    bool isError = false,
+    Key? key,
+  }) {
+    final tokens = tokensOf(context);
+    return SnackBar(
+      key: key,
+      behavior: SnackBarBehavior.floating,
+      backgroundColor:
+          isError ? tokens.errorContainer : tokens.successContainer,
+      content: Text(
+        message,
+        style: TextStyle(
+          color: isError ? tokens.onErrorContainer : tokens.onSuccessContainer,
+        ),
+      ),
+    );
   }
 
   static BoxDecoration glassDecoration(
@@ -967,6 +990,14 @@ abstract final class AppTheme {
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(tokens.radiusSm),
+        ),
+      ),
+      bannerTheme: MaterialBannerThemeData(
+        backgroundColor: tokens.warningContainer,
+        surfaceTintColor: Colors.transparent,
+        dividerColor: tokens.outline,
+        contentTextStyle: textTheme.bodyMedium?.copyWith(
+          color: tokens.onWarningContainer,
         ),
       ),
       chipTheme: ChipThemeData(

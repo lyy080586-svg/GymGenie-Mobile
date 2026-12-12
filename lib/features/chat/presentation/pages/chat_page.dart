@@ -1201,6 +1201,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               Text(context.l10n.text('Messaging status could not be checked.')),
           actions: [
             TextButton(
+              style: TextButton.styleFrom(
+                foregroundColor: context.tokens.onWarningContainer,
+              ),
               onPressed: () {
                 final id = conversation.members
                     .where((member) => member.userId != userId)
@@ -1220,6 +1223,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           actions: [
             if (_blockStatus!.blockedByMe)
               TextButton(
+                style: TextButton.styleFrom(
+                  foregroundColor: context.tokens.onWarningContainer,
+                ),
                 onPressed: _blockActionBusy ? null : _toggleBlock,
                 child: Text(context.l10n.text('Unblock')),
               ),
@@ -1230,8 +1236,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           content: Text(context.l10n.text(_messagesError!)),
           actions: [
             TextButton(
-                onPressed: () => _open(conversation),
-                child: Text(context.l10n.text('Try again'))),
+              style: TextButton.styleFrom(
+                foregroundColor: context.tokens.onWarningContainer,
+              ),
+              onPressed: () => _open(conversation),
+              child: Text(context.l10n.text('Try again')),
+            ),
           ],
         ),
       Expanded(

@@ -95,16 +95,17 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         _newPasswordController.clear();
         _confirmPasswordController.clear();
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(context.l10n.text('Password updated successfully.')),
-            backgroundColor: context.tokens.success,
+          AppTheme.feedbackSnackBar(
+            context,
+            message: context.l10n.text('Password updated successfully.'),
           ),
         );
       case ApiFailure(:final exception):
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(context.l10n.error(exception.message)),
-            backgroundColor: context.tokens.error,
+          AppTheme.feedbackSnackBar(
+            context,
+            message: context.l10n.error(exception.message),
+            isError: true,
           ),
         );
     }
@@ -252,10 +253,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   void _showPhotoMessage(String message, {bool isError = false}) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(context.l10n.text(message)),
-        backgroundColor:
-            isError ? context.tokens.error : context.tokens.success,
+      AppTheme.feedbackSnackBar(
+        context,
+        message: context.l10n.text(message),
+        isError: isError,
       ),
     );
   }
@@ -440,7 +441,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                           foregroundColor: Colors.white,
                         ),
                         if (_isUploadingPhoto)
-                          Positioned.fill(
+                          const Positioned.fill(
                             child: CircleAvatar(
                               backgroundColor: Colors.black54,
                               child: SizedBox.square(
@@ -487,7 +488,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                               vertical: 3,
                             ),
                             decoration: BoxDecoration(
-                              color: context.tokens.primary.withOpacity(0.12),
+                              color: context.tokens.primaryContainer,
                               borderRadius:
                                   BorderRadius.circular(AppTheme.radiusSm),
                             ),
@@ -496,7 +497,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
-                                color: context.tokens.primary,
+                                color: context.tokens.onPrimaryContainer,
                               ),
                             ),
                           ),
@@ -757,12 +758,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                           onPressed:
                               _isSubmitting ? null : _handleChangePassword,
                           child: _isSubmitting
-                              ? const SizedBox(
+                              ? SizedBox(
                                   height: 20,
                                   width: 20,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
-                                    color: Colors.white,
+                                    color: context.tokens.onSurfaceMuted,
                                   ),
                                 )
                               : Text(context.l10n.text('Update Password')),

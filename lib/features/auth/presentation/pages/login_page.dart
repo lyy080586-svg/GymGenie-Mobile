@@ -58,9 +58,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       }
       if (next.errorMessage != null) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(context.l10n.error(next.errorMessage!)),
-            backgroundColor: context.tokens.error,
+          AppTheme.feedbackSnackBar(
+            context,
+            message: context.l10n.error(next.errorMessage!),
+            isError: true,
           ),
         );
       }
@@ -91,12 +92,12 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                       borderRadius: BorderRadius.circular(AppTheme.radiusLg),
                       boxShadow: [
                         BoxShadow(
-                          color: context.tokens.primary.withOpacity(0.3),
+                          color: context.tokens.primary.withValues(alpha: 0.3),
                           blurRadius: 20,
                         ),
                       ],
                     ),
-                    child: Icon(
+                    child: const Icon(
                       Icons.fitness_center_rounded,
                       size: 40,
                       color: Colors.white,
@@ -147,7 +148,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     onFieldSubmitted: (_) => _handleLogin(),
                     decoration: InputDecoration(
                       hintText: context.l10n.text('Password'),
-                      prefixIcon: Icon(Icons.lock_outline),
+                      prefixIcon: const Icon(Icons.lock_outline),
                       suffixIcon: IconButton(
                         icon: Icon(
                           _obscurePassword
@@ -196,12 +197,12 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     child: ElevatedButton(
                       onPressed: isLoading ? null : _handleLogin,
                       child: isLoading
-                          ? const SizedBox(
+                          ? SizedBox(
                               height: 20,
                               width: 20,
                               child: CircularProgressIndicator(
                                 strokeWidth: 2,
-                                color: Colors.white,
+                                color: context.tokens.onSurfaceMuted,
                               ),
                             )
                           : Text(context.l10n.text('Sign In')),

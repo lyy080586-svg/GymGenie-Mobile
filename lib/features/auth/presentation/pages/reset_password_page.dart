@@ -68,21 +68,22 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
         final authState = ref.read(authNotifierProvider);
         if (widget.isMandatory && authState.mustChangePassword) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                context.l10n.text(
-                  'Failed to complete mandatory password change. Please try again.',
-                ),
+            AppTheme.feedbackSnackBar(
+              context,
+              message: context.l10n.text(
+                'Failed to complete mandatory password change. Please try again.',
               ),
-              backgroundColor: context.tokens.error,
+              isError: true,
             ),
           );
           return;
         }
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(context.l10n.text('Password updated successfully! Welcome to GymGenie.')),
-            backgroundColor: context.tokens.success,
+          AppTheme.feedbackSnackBar(
+            context,
+            message: context.l10n.text(
+              'Password updated successfully! Welcome to GymGenie.',
+            ),
           ),
         );
         final currentSession = authState.session;
@@ -95,9 +96,10 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
         }
       case ApiFailure(:final exception):
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(context.l10n.error(exception.message)),
-            backgroundColor: context.tokens.error,
+          AppTheme.feedbackSnackBar(
+            context,
+            message: context.l10n.error(exception.message),
+            isError: true,
           ),
         );
     }
@@ -170,23 +172,28 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
                     if (widget.isMandatory) ...[
                       const SizedBox(height: AppTheme.spacingMd),
                       Container(
+                        key: const ValueKey('mandatory-password-banner'),
                         padding: const EdgeInsets.all(AppTheme.spacingMd),
                         decoration: BoxDecoration(
-                          color: Colors.amber.withValues(alpha: 0.12),
+                          color: context.tokens.warningContainer,
                           borderRadius: BorderRadius.circular(AppTheme.radiusMd),
                           border: Border.all(
-                            color: Colors.amber.withValues(alpha: 0.4),
+                            color: context.tokens.warning.withValues(alpha: 0.35),
                           ),
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.info_outline, color: Colors.amber, size: 20),
+                            Icon(
+                              Icons.info_outline,
+                              color: context.tokens.onWarningContainer,
+                              size: 20,
+                            ),
                             const SizedBox(width: AppTheme.spacingSm),
                             Expanded(
                               child: Text(
                                 context.l10n.text('Please create a strong new password to secure your account.'),
                                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                      color: Colors.amber.shade800,
+                                      color: context.tokens.onWarningContainer,
                                       fontWeight: FontWeight.w500,
                                     ),
                               ),
@@ -263,12 +270,12 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
                     child: ElevatedButton(
                       onPressed: _isLoading ? null : _handleUpdate,
                       child: _isLoading
-                          ? const SizedBox(
+                          ? SizedBox(
                               height: 20,
                               width: 20,
                               child: CircularProgressIndicator(
                                 strokeWidth: 2,
-                                color: Colors.white,
+                                color: context.tokens.onSurfaceMuted,
                               ),
                             )
                           : Text(context.l10n.text('Save New Password')),
