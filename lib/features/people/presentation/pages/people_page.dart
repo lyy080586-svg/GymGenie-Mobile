@@ -400,20 +400,26 @@ class _PeoplePageState extends ConsumerState<PeoplePage> {
             AppTheme.spacingMd,
             0,
           ),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _searchController,
-                  onChanged: (value) =>
-                      setState(() => _query = value.trim().toLowerCase()),
-                  decoration: InputDecoration(
-                    prefixIcon: const Icon(Icons.search),
-                    hintText: context.l10n.text('Search by name or email'),
+          child: Align(
+            alignment: AlignmentDirectional.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 840),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _searchController,
+                      onChanged: (value) =>
+                          setState(() => _query = value.trim().toLowerCase()),
+                      decoration: InputDecoration(
+                        prefixIcon: const Icon(Icons.search),
+                        hintText: context.l10n.text('Search by name or email'),
+                      ),
+                    ),
                   ),
-                ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
         if (widget.viewerRole == 'owner')
@@ -523,7 +529,11 @@ class _PeoplePageState extends ConsumerState<PeoplePage> {
                     final name =
                         person['full_name'] as String? ?? 'GymGenie member';
                     final email = person['email'] as String? ?? '';
-                    return Card(
+                    return Align(
+                      alignment: AlignmentDirectional.topCenter,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 840),
+                        child: Card(
                       child: ListTile(
                         leading: UserAvatar(
                           name: name,
@@ -623,6 +633,8 @@ class _PeoplePageState extends ConsumerState<PeoplePage> {
                                         )
                                     : null,
                       ),
+                    ),
+                    ),
                     );
                   },
                 ),

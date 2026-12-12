@@ -132,20 +132,16 @@ class _GgPasswordFieldState extends State<GgPasswordField> {
       onChanged: widget.onChanged,
       onFieldSubmitted: widget.onFieldSubmitted,
       autofillHints: widget.autofillHints,
-      suffixIcon: Semantics(
-        button: true,
-        label: toggleLabel,
-        child: IconButton(
-          tooltip: toggleLabel,
-          icon: Icon(
-            _obscure
-                ? Icons.visibility_outlined
-                : Icons.visibility_off_outlined,
-          ),
-          onPressed: widget.enabled
-              ? () => setState(() => _obscure = !_obscure)
-              : null,
+      suffixIcon: IconButton(
+        tooltip: toggleLabel,
+        icon: Icon(
+          _obscure
+              ? Icons.visibility_outlined
+              : Icons.visibility_off_outlined,
         ),
+        onPressed: widget.enabled
+            ? () => setState(() => _obscure = !_obscure)
+            : null,
       ),
     );
   }

@@ -115,14 +115,16 @@ class _TrainerTodayPageState extends ConsumerState<TrainerTodayPage> {
 
         return RefreshIndicator(
           onRefresh: _reload,
-          child: Align(
-            alignment: AlignmentDirectional.topCenter,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 840),
-              child: ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: EdgeInsetsDirectional.all(tokens.spacingMd),
-                children: [
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: EdgeInsetsDirectional.all(tokens.spacingMd),
+            child: Align(
+              alignment: AlignmentDirectional.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 840),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
                   // Header card with single primary CTA
                   GgCard(
                     variant: GgCardVariant.highlighted,
@@ -250,6 +252,7 @@ class _TrainerTodayPageState extends ConsumerState<TrainerTodayPage> {
                     ),
                   SizedBox(height: tokens.spacingLg),
                 ],
+                ),
               ),
             ),
           ),

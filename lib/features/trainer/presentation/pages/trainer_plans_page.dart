@@ -76,31 +76,53 @@ class _TrainerPlansPageState extends ConsumerState<TrainerPlansPage> {
             child: ListView(
               padding: const EdgeInsets.all(AppTheme.spacingMd),
               children: [
-                Text(
-                  context.l10n.text('Choose a trainee'),
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const SizedBox(height: AppTheme.spacingSm),
-                for (final row in rows)
-                  Card(
-                    child: ListTile(
-                      leading: const Icon(Icons.person_outline),
-                      title: Text(row['full_name'] as String? ?? ''),
-                      subtitle: Text(row['email'] as String? ?? ''),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => Navigator.of(
-                        context,
-                        rootNavigator: true,
-                      ).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => _TraineePlanWorkspace(
-                            trainee: row,
-                            service: widget.service,
-                          ),
+                Align(
+                  alignment: AlignmentDirectional.topCenter,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 840),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          context.l10n.text('Choose a trainee'),
+                          style: Theme.of(context).textTheme.titleLarge,
                         ),
-                      ),
+                        const SizedBox(height: AppTheme.spacingSm),
+                        for (final row in rows)
+                          Card(
+                            margin: const EdgeInsets.only(
+                              bottom: AppTheme.spacingSm,
+                            ),
+                            child: ListTile(
+                              leading: const Icon(Icons.person_outline),
+                              title: Text(
+                                row['full_name'] as String? ?? '',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              subtitle: Text(
+                                row['email'] as String? ?? '',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              trailing: const Icon(Icons.chevron_right),
+                              onTap: () => Navigator.of(
+                                context,
+                                rootNavigator: true,
+                              ).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => _TraineePlanWorkspace(
+                                    trainee: row,
+                                    service: widget.service,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
+                ),
               ],
             ),
           );

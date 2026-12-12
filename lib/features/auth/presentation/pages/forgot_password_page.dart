@@ -71,9 +71,15 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage> {
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(AppTheme.spacingLg),
-            child: _isSubmitted
-                ? _buildSuccessView(context)
-                : _buildFormView(context),
+            child: Align(
+              alignment: AlignmentDirectional.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 480),
+                child: _isSubmitted
+                    ? _buildSuccessView(context)
+                    : _buildFormView(context),
+              ),
+            ),
           ),
         ),
       ),

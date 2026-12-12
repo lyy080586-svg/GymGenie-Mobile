@@ -115,14 +115,16 @@ class _State extends ConsumerState<TraineeFoundationPage> {
 
     return RefreshIndicator(
       onRefresh: _retry,
-      child: Align(
-        alignment: AlignmentDirectional.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 840),
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: EdgeInsetsDirectional.all(tokens.spacingMd),
-            children: [
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsetsDirectional.all(tokens.spacingMd),
+        child: Align(
+          alignment: AlignmentDirectional.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 840),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
               // Today's workout hero card (visible without extra taps)
               GgCard(
                 variant: GgCardVariant.highlighted,
@@ -306,6 +308,7 @@ class _State extends ConsumerState<TraineeFoundationPage> {
               ),
               SizedBox(height: tokens.spacingLg),
             ],
+            ),
           ),
         ),
       ),
@@ -338,8 +341,13 @@ class _State extends ConsumerState<TraineeFoundationPage> {
         ),
         children: [
           for (final plan in plans)
-            Card(
-                child: ExpansionTile(
+            Align(
+              alignment: AlignmentDirectional.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 840),
+                child: Card(
+                  margin: const EdgeInsets.only(bottom: AppTheme.spacingSm),
+                  child: ExpansionTile(
                     title: Text(plan['name'] as String? ??
                         context.l10n.text('Workout plan')),
                     subtitle: Text(context.l10n
@@ -378,6 +386,8 @@ class _State extends ConsumerState<TraineeFoundationPage> {
                           ),
                         ]),
                 ])),
+              ),
+            ),
         ]);
   }
 
@@ -392,8 +402,13 @@ class _State extends ConsumerState<TraineeFoundationPage> {
         ),
         children: [
           for (final plan in plans)
-            Card(
-                child: ExpansionTile(
+            Align(
+              alignment: AlignmentDirectional.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 840),
+                child: Card(
+                  margin: const EdgeInsets.only(bottom: AppTheme.spacingSm),
+                  child: ExpansionTile(
                     title: Text(plan['name'] as String? ??
                         context.l10n.text('Nutrition plan')),
                     subtitle: Text(
@@ -402,6 +417,8 @@ class _State extends ConsumerState<TraineeFoundationPage> {
                   for (final meal in _records(plan['diet_plan_meals']))
                     _meal(context, meal),
                 ])),
+              ),
+            ),
         ]);
   }
 

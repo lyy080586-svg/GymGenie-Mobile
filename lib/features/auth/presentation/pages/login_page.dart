@@ -73,7 +73,11 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(AppTheme.spacingLg),
-            child: Form(
+            child: Align(
+              alignment: AlignmentDirectional.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 480),
+                child: Form(
               key: _formKey,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -213,6 +217,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                   ),
                 ],
               ),
+            ),
+            ),
             ),
           ),
         ),

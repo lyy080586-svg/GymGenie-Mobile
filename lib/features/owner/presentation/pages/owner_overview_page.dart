@@ -84,13 +84,13 @@ class _OwnerOverviewPageState extends ConsumerState<OwnerOverviewPage> {
 
         return RefreshIndicator(
           onRefresh: _reload,
-          child: Align(
-            alignment: AlignmentDirectional.topCenter,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 840),
-              child: SingleChildScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: EdgeInsetsDirectional.all(tokens.spacingMd),
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: EdgeInsetsDirectional.all(tokens.spacingMd),
+            child: Align(
+              alignment: AlignmentDirectional.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 840),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [

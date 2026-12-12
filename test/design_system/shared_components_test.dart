@@ -74,6 +74,12 @@ void main() {
       await tester.tap(find.byType(CircularProgressIndicator));
       await tester.pump();
       expect(taps, 1);
+
+      // Loading button keeps its label visible and does not shrink to a dot.
+      expect(find.text('Busy'), findsOneWidget);
+      final busySize = tester.getSize(find.widgetWithText(FilledButton, 'Busy'));
+      expect(busySize.width, greaterThan(80));
+      expect(busySize.height, greaterThanOrEqualTo(48));
     });
 
     testWidgets('GgPasswordField toggles visibility with localized semantic label',
@@ -196,6 +202,54 @@ void main() {
           reason: 'Empty Arabic translation for key "${entry.key}"',
         );
       }
+    });
+
+    testWidgets(
+        'ComponentGalleryPage shows real active-theme hexes, contrast ratios, and full-width scroll at 1280x900',
+        (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      // Light mode: Surface variant is #F1F5F9.
+      await tester.pumpWidget(
+        _wrap(
+          locale: const Locale('en'),
+          themeMode: ThemeMode.light,
+          child: const ComponentGalleryPage(),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.textContaining('#F1F5F9'), findsOneWidget);
+      expect(find.textContaining(':1'), findsWidgets);
+
+      // Scrollable spans full 1280dp viewport while inner GgCard is <= 840dp.
+      final scrollableSize = tester.getSize(find.byType(ListView));
+      expect(scrollableSize.width, 1280);
+      final cardSize = tester.getSize(find.byType(GgCard).first);
+      expect(cardSize.width, lessThanOrEqualTo(840));
+
+      // Dark mode Arabic RTL: Surface variant switches to #1E293B (not #F1F5F9).
+      await tester.pumpWidget(
+        KeyedSubtree(
+          key: const ValueKey('dark-ar-gallery'),
+          child: _wrap(
+            locale: const Locale('ar'),
+            themeMode: ThemeMode.dark,
+            child: const ComponentGalleryPage(),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.textContaining('#1E293B'), findsOneWidget);
+      expect(find.textContaining('#F1F5F9'), findsNothing);
+      expect(tester.getSize(find.byType(ListView)).width, 1280);
+      expect(tester.getSize(find.byType(GgCard).first).width, lessThanOrEqualTo(840));
     });
   });
 }

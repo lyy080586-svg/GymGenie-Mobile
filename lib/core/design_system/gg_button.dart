@@ -58,32 +58,33 @@ class GgButton extends StatelessWidget {
       GgButtonVariant.danger => (tokens.error, tokens.onError, null),
     };
 
-    final child = isLoading
-        ? SizedBox(
-            width: 20,
-            height: 20,
+    final child = Row(
+      mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        if (isLoading) ...[
+          SizedBox(
+            width: 18,
+            height: 18,
             child: CircularProgressIndicator(
-              strokeWidth: 2.2,
-              valueColor: AlwaysStoppedAnimation<Color>(fg),
+              strokeWidth: 2,
+              valueColor: AlwaysStoppedAnimation<Color>(tokens.onSurfaceMuted),
             ),
-          )
-        : Row(
-            mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (icon != null) ...[
-                Icon(icon, size: 18),
-                SizedBox(width: tokens.spacingSm),
-              ],
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          );
+          ),
+          SizedBox(width: tokens.spacingSm),
+        ] else if (icon != null) ...[
+          Icon(icon, size: 18),
+          SizedBox(width: tokens.spacingSm),
+        ],
+        Flexible(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ],
+    );
 
     final style = ButtonStyle(
       backgroundColor: WidgetStateProperty.resolveWith((states) {

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import 'package:gym_genie/core/design_system/design_system.dart';
@@ -30,60 +32,98 @@ class _ComponentGalleryPageState extends State<ComponentGalleryPage> {
     final textTheme = Theme.of(context).textTheme;
     final l10n = context.l10n;
 
-    return GgScaffold(
-      title: l10n.text('Component gallery'),
-      subtitle: l10n.text('Design system tokens and shared components'),
-      body: ListView(
-        padding: EdgeInsetsDirectional.symmetric(vertical: tokens.spacingMd),
-        children: [
-          // 1. Brand & Semantic Color Tokens
-          _SectionHeader(title: l10n.text('Color tokens')),
-          SizedBox(height: tokens.spacingSm),
-          GgCard(
-            child: Wrap(
+    final sections = <Widget>[
+      // 1. Brand & Semantic Color Tokens (real active-theme values)
+      _SectionHeader(title: l10n.text('Color tokens')),
+      SizedBox(height: tokens.spacingSm),
+      GgCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
               spacing: tokens.spacingSm,
               runSpacing: tokens.spacingSm,
               children: [
                 _ColorSwatch(
                   label: l10n.text('Primary'),
-                  hex: '#2563EB',
                   color: tokens.primary,
                   onColor: tokens.onPrimary,
                 ),
                 _ColorSwatch(
                   label: l10n.text('Energy'),
-                  hex: '#F97316',
                   color: tokens.energy,
                   onColor: tokens.onEnergy,
                 ),
                 _ColorSwatch(
                   label: l10n.text('Success'),
-                  hex: '#15803D',
-                  color: tokens.successContainer,
-                  onColor: tokens.onSuccessContainer,
+                  color: tokens.success,
+                  onColor: tokens.onSuccess,
                 ),
                 _ColorSwatch(
                   label: l10n.text('Warning'),
-                  hex: '#92400E',
-                  color: tokens.warningContainer,
-                  onColor: tokens.onWarningContainer,
+                  color: tokens.warning,
+                  onColor: tokens.onWarning,
                 ),
                 _ColorSwatch(
                   label: l10n.text('Danger'),
-                  hex: '#DC2626',
-                  color: tokens.errorContainer,
-                  onColor: tokens.onErrorContainer,
+                  color: tokens.error,
+                  onColor: tokens.onError,
                 ),
                 _ColorSwatch(
                   label: l10n.text('Surface'),
-                  hex: '#F1F5F9',
                   color: tokens.surfaceVariant,
                   onColor: tokens.onSurface,
                 ),
               ],
             ),
-          ),
-          SizedBox(height: tokens.spacingLg),
+            SizedBox(height: tokens.spacingMd),
+            Text(
+              l10n.text('Container tokens'),
+              style: textTheme.labelMedium?.copyWith(
+                color: tokens.onSurfaceMuted,
+              ),
+            ),
+            SizedBox(height: tokens.spacingSm),
+            Wrap(
+              spacing: tokens.spacingSm,
+              runSpacing: tokens.spacingSm,
+              children: [
+                _ColorSwatch(
+                  label: l10n.text('Primary container'),
+                  color: tokens.primaryContainer,
+                  onColor: tokens.onPrimaryContainer,
+                ),
+                _ColorSwatch(
+                  label: l10n.text('Energy container'),
+                  color: tokens.energyContainer,
+                  onColor: tokens.onEnergyContainer,
+                ),
+                _ColorSwatch(
+                  label: l10n.text('Success container'),
+                  color: tokens.successContainer,
+                  onColor: tokens.onSuccessContainer,
+                ),
+                _ColorSwatch(
+                  label: l10n.text('Warning container'),
+                  color: tokens.warningContainer,
+                  onColor: tokens.onWarningContainer,
+                ),
+                _ColorSwatch(
+                  label: l10n.text('Danger container'),
+                  color: tokens.errorContainer,
+                  onColor: tokens.onErrorContainer,
+                ),
+                _ColorSwatch(
+                  label: l10n.text('Info container'),
+                  color: tokens.infoContainer,
+                  onColor: tokens.onInfoContainer,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      SizedBox(height: tokens.spacingLg),
 
           // 2. Typography Scale
           _SectionHeader(title: l10n.text('Typography scale')),
@@ -339,7 +379,22 @@ class _ComponentGalleryPageState extends State<ComponentGalleryPage> {
             onRetry: () {},
           ),
           SizedBox(height: tokens.spacingLg),
-        ],
+    ];
+
+    return GgScaffold(
+      title: l10n.text('Component gallery'),
+      subtitle: l10n.text('Design system tokens and shared components'),
+      constrainBody: false,
+      body: ListView.builder(
+        padding: EdgeInsetsDirectional.symmetric(vertical: tokens.spacingMd),
+        itemCount: sections.length,
+        itemBuilder: (context, index) => GgConstrainedContent(
+          maxWidth: 840,
+          child: SizedBox(
+            width: double.infinity,
+            child: sections[index],
+          ),
+        ),
       ),
     );
   }
@@ -362,22 +417,36 @@ class _SectionHeader extends StatelessWidget {
 class _ColorSwatch extends StatelessWidget {
   const _ColorSwatch({
     required this.label,
-    required this.hex,
     required this.color,
     required this.onColor,
   });
 
   final String label;
-  final String hex;
   final Color color;
   final Color onColor;
+
+  static String _hexOf(Color c) {
+    final rgb = c.toARGB32() & 0x00FFFFFF;
+    return '#${rgb.toRadixString(16).toUpperCase().padLeft(6, '0')}';
+  }
+
+  static double _contrastRatio(Color a, Color b) {
+    final la = a.computeLuminance();
+    final lb = b.computeLuminance();
+    final lighter = math.max(la, lb);
+    final darker = math.min(la, lb);
+    return (lighter + 0.05) / (darker + 0.05);
+  }
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     final textTheme = Theme.of(context).textTheme;
+    final hex = _hexOf(color);
+    final ratio = _contrastRatio(color, onColor).toStringAsFixed(1);
+
     return Container(
-      width: 96,
+      width: 118,
       padding: EdgeInsetsDirectional.all(tokens.spacingSm),
       decoration: BoxDecoration(
         color: color,
@@ -396,12 +465,12 @@ class _ColorSwatch extends StatelessWidget {
           ),
           SizedBox(height: tokens.spacingXs / 2),
           Text(
-            hex,
+            '$hex · $ratio:1',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             textDirection: TextDirection.ltr,
             style: textTheme.labelSmall?.copyWith(
-              color: onColor.withValues(alpha: 0.85),
+              color: onColor.withValues(alpha: 0.9),
             ),
           ),
         ],

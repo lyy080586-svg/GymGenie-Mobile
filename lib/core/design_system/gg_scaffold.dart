@@ -2,6 +2,42 @@ import 'package:flutter/material.dart';
 
 import 'package:gym_genie/core/theme/app_theme.dart';
 
+/// Centers page content up to [maxWidth] while allowing parent scroll views
+/// to span the full viewport width so desktop/web scrollbars sit at the outer
+/// window edge instead of next to the centered column.
+class GgConstrainedContent extends StatelessWidget {
+  const GgConstrainedContent({
+    required this.child,
+    super.key,
+    this.maxWidth = 840,
+    this.padding,
+  });
+
+  final Widget child;
+  final double maxWidth;
+  final EdgeInsetsGeometry? padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final horizontalPadding =
+        screenWidth >= 600 ? tokens.spacingLg : tokens.spacingMd;
+
+    return Align(
+      alignment: AlignmentDirectional.topCenter,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: Padding(
+          padding: padding ??
+              EdgeInsetsDirectional.symmetric(horizontal: horizontalPadding),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
 /// Standard Material 3 page scaffold for GymGenie screens.
 ///
 /// Enforces responsive horizontal padding, tablet max-width centering,
@@ -20,6 +56,7 @@ class GgScaffold extends StatelessWidget {
     this.onRefresh,
     this.padding,
     this.maxContentWidth = 840,
+    this.constrainBody = true,
     this.showAppBar = true,
   });
 
@@ -34,6 +71,7 @@ class GgScaffold extends StatelessWidget {
   final RefreshCallback? onRefresh;
   final EdgeInsetsGeometry? padding;
   final double maxContentWidth;
+  final bool constrainBody;
   final bool showAppBar;
 
   @override
@@ -44,17 +82,13 @@ class GgScaffold extends StatelessWidget {
     final horizontalPadding =
         screenWidth >= 600 ? tokens.spacingLg : tokens.spacingMd;
 
-    Widget content = Align(
-      alignment: AlignmentDirectional.topCenter,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: maxContentWidth),
-        child: Padding(
-          padding: padding ??
-              EdgeInsetsDirectional.symmetric(horizontal: horizontalPadding),
-          child: body,
-        ),
-      ),
-    );
+    Widget content = constrainBody
+        ? GgConstrainedContent(
+            maxWidth: maxContentWidth,
+            padding: padding,
+            child: body,
+          )
+        : body;
 
     if (onRefresh != null) {
       content = RefreshIndicator(
