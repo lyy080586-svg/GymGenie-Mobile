@@ -408,7 +408,7 @@ class _PeoplePageState extends ConsumerState<PeoplePage> {
                   onChanged: (value) =>
                       setState(() => _query = value.trim().toLowerCase()),
                   decoration: InputDecoration(
-                    prefixIcon: Icon(Icons.search),
+                    prefixIcon: const Icon(Icons.search),
                     hintText: context.l10n.text('Search by name or email'),
                   ),
                 ),
@@ -593,7 +593,10 @@ class _PeoplePageState extends ConsumerState<PeoplePage> {
                         onTap: widget.viewerRole == 'owner' &&
                                 widget.personRole == 'trainee'
                             ? () async {
-                                await Navigator.of(context).push<void>(
+                                await Navigator.of(
+                                  context,
+                                  rootNavigator: true,
+                                ).push<void>(
                                   MaterialPageRoute(
                                     builder: (_) => TraineeDetailsPage(
                                       traineeId: person['id'] as String,
@@ -607,7 +610,10 @@ class _PeoplePageState extends ConsumerState<PeoplePage> {
                                 ? () => _editTrainer(person['id'] as String)
                                 : widget.viewerRole == 'trainer' &&
                                         widget.personRole == 'trainee'
-                                    ? () => Navigator.of(context).push<void>(
+                                    ? () => Navigator.of(
+                                          context,
+                                          rootNavigator: true,
+                                        ).push<void>(
                                           MaterialPageRoute(
                                             builder: (_) =>
                                                 TrainerPlansForTraineePage(

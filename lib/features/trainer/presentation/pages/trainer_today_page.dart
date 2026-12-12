@@ -234,7 +234,10 @@ class _TrainerTodayPageState extends ConsumerState<TrainerTodayPage> {
                             _TraineePreviewRow(
                               trainee: previewTrainees[i],
                               showDivider: i < previewTrainees.length - 1,
-                              onTap: () => Navigator.of(context).push(
+                              onTap: () => Navigator.of(
+                                context,
+                                rootNavigator: true,
+                              ).push(
                                 MaterialPageRoute<void>(
                                   builder: (_) => TrainerPlansForTraineePage(
                                     trainee: previewTrainees[i],

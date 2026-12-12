@@ -330,7 +330,12 @@ class _State extends ConsumerState<TraineeFoundationPage> {
   Widget _workouts(BuildContext context, List<Map<String, dynamic>> plans) {
     if (plans.isEmpty) return _empty(context, 'No workout plan is assigned.');
     return ListView(
-        padding: const EdgeInsets.all(AppTheme.spacingMd),
+        padding: EdgeInsets.fromLTRB(
+          AppTheme.spacingMd,
+          AppTheme.spacingMd,
+          AppTheme.spacingMd,
+          AppTheme.spacing3xl + MediaQuery.paddingOf(context).bottom,
+        ),
         children: [
           for (final plan in plans)
             Card(
@@ -379,7 +384,12 @@ class _State extends ConsumerState<TraineeFoundationPage> {
   Widget _nutrition(BuildContext context, List<Map<String, dynamic>> plans) {
     if (plans.isEmpty) return _empty(context, 'No nutrition plan is assigned.');
     return ListView(
-        padding: const EdgeInsets.all(AppTheme.spacingMd),
+        padding: EdgeInsets.fromLTRB(
+          AppTheme.spacingMd,
+          AppTheme.spacingMd,
+          AppTheme.spacingMd,
+          AppTheme.spacing3xl + MediaQuery.paddingOf(context).bottom,
+        ),
         children: [
           for (final plan in plans)
             Card(
@@ -452,7 +462,7 @@ class _State extends ConsumerState<TraineeFoundationPage> {
   }
 
   void _openWorkout(BuildContext context, WorkoutPlanSelection selection) {
-    Navigator.of(context).push(MaterialPageRoute<void>(
+    Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(
       builder: (_) => WorkoutExecutionPage(selection: selection),
     ));
   }

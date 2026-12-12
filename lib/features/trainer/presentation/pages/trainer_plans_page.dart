@@ -86,7 +86,10 @@ class _TrainerPlansPageState extends ConsumerState<TrainerPlansPage> {
                       title: Text(row['full_name'] as String? ?? ''),
                       subtitle: Text(row['email'] as String? ?? ''),
                       trailing: const Icon(Icons.chevron_right),
-                      onTap: () => Navigator.of(context).push(
+                      onTap: () => Navigator.of(
+                        context,
+                        rootNavigator: true,
+                      ).push(
                         MaterialPageRoute<void>(
                           builder: (_) => _TraineePlanWorkspace(
                             trainee: row,

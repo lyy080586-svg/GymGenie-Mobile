@@ -494,7 +494,7 @@ class GymGenieTokens extends ThemeExtension<GymGenieTokens> {
 }
 
 extension GymGenieThemeX on BuildContext {
-  GymGenieTokens get tokens => Theme.of(this).extension<GymGenieTokens>()!;
+  GymGenieTokens get tokens => AppTheme.tokensOf(this);
 }
 
 abstract final class AppTheme {
@@ -746,7 +746,9 @@ abstract final class AppTheme {
       _themeData(lightTokens, Brightness.light, locale: locale);
 
   static GymGenieTokens tokensOf(BuildContext context) {
-    return Theme.of(context).extension<GymGenieTokens>()!;
+    final theme = Theme.of(context);
+    return theme.extension<GymGenieTokens>() ??
+        (theme.brightness == Brightness.dark ? darkTokens : lightTokens);
   }
 
   static BoxDecoration glassDecoration(
@@ -1089,6 +1091,8 @@ abstract final class AppTheme {
             onSecondaryContainer: tokens.onEnergyContainer,
             tertiary: tokens.success,
             onTertiary: tokens.onSuccess,
+            tertiaryContainer: tokens.successContainer,
+            onTertiaryContainer: tokens.onSuccessContainer,
             surface: tokens.surface,
             onSurface: tokens.onSurface,
             surfaceContainerHighest: tokens.surfaceVariant,
@@ -1096,6 +1100,8 @@ abstract final class AppTheme {
             outlineVariant: tokens.outlineStrong,
             error: tokens.error,
             onError: tokens.onError,
+            errorContainer: tokens.errorContainer,
+            onErrorContainer: tokens.onErrorContainer,
           )
         : ColorScheme.light(
             primary: tokens.primary,
@@ -1108,6 +1114,8 @@ abstract final class AppTheme {
             onSecondaryContainer: tokens.onEnergyContainer,
             tertiary: tokens.success,
             onTertiary: tokens.onSuccess,
+            tertiaryContainer: tokens.successContainer,
+            onTertiaryContainer: tokens.onSuccessContainer,
             surface: tokens.surface,
             onSurface: tokens.onSurface,
             surfaceContainerHighest: tokens.surfaceVariant,
@@ -1115,6 +1123,8 @@ abstract final class AppTheme {
             outlineVariant: tokens.outlineStrong,
             error: tokens.error,
             onError: tokens.onError,
+            errorContainer: tokens.errorContainer,
+            onErrorContainer: tokens.onErrorContainer,
           );
   }
 
