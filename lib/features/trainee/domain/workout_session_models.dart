@@ -56,6 +56,9 @@ class WorkoutExercisePrescription {
     required this.sets,
     required this.repetitions,
     this.notes,
+    this.description,
+    this.imageUrl,
+    this.videoUrl,
   });
 
   final String planExerciseId;
@@ -65,6 +68,9 @@ class WorkoutExercisePrescription {
   final int sets;
   final int repetitions;
   final String? notes;
+  final String? description;
+  final String? imageUrl;
+  final String? videoUrl;
 
   factory WorkoutExercisePrescription.fromPlanRow(Map<String, dynamic> row) {
     final exercise = row['exercise'];
@@ -76,6 +82,9 @@ class WorkoutExercisePrescription {
       sets: (row['sets'] as num?)?.toInt() ?? 0,
       repetitions: (row['repetitions'] as num?)?.toInt() ?? 0,
       notes: row['notes'] as String?,
+      description: exercise is Map ? exercise['description'] as String? : null,
+      imageUrl: exercise is Map ? exercise['image_url'] as String? : null,
+      videoUrl: exercise is Map ? exercise['video_url'] as String? : null,
     );
   }
 }

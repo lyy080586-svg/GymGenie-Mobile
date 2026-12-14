@@ -516,5 +516,18 @@
   "Resumed": "Resumed",
   "Updated": "Updated",
   "Password Change Required": "Password Change Required",
-  "Your password was reset by an administrator. You must set a new password before accessing your account.": "Your password was reset by an administrator. You must set a new password before accessing your account."
+  "Your password was reset by an administrator. You must set a new password before accessing your account.": "Your password was reset by an administrator. You must set a new password before accessing your account.",
+  "Description": "Description",
+  "No description provided for this exercise.": "No description provided for this exercise.",
+  "Exercise video": "Exercise video",
+  "Starts muted": "Starts muted",
+  "Open in YouTube": "Open in YouTube",
+  "External video link": "External video link",
+  "This video opens outside GymGenie in your browser.": "This video opens outside GymGenie in your browser.",
+  "Open video": "Open video",
+  "No video available for this exercise.": "No video available for this exercise.",
+  "Video link is not supported.": "Video link is not supported.",
+  "Could not open video link.": "Could not open video link.",
+  "No exercise image available": "No exercise image available",
+  "View exercise details": "View exercise details"
 }

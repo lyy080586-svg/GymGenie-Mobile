@@ -58,7 +58,10 @@ void main() {
     expect(executor.calls.every((call) => call.columns.contains('trainee_id')),
         isTrue);
     final workoutColumns = executor.calls.first.columns;
-    expect(workoutColumns, contains('exercise:exercises(id,name,description)'));
+    expect(
+      workoutColumns,
+      contains('exercise:exercises(id,name,description,image_url,video_url)'),
+    );
     expect(workoutColumns, contains('notes'));
     expect(workoutColumns, isNot(contains('instructions')));
     expect(workoutColumns, isNot(contains('tips')));

@@ -520,5 +520,18 @@
   "Resumed": "تم الاستئناف",
   "Updated": "تم التحديث",
   "Password Change Required": "يلزم تغيير كلمة المرور",
-  "Your password was reset by an administrator. You must set a new password before accessing your account.": "تمت إعادة تعيين كلمة مرورك بواسطة المشرف. يجب تعيين كلمة مرور جديدة قبل الدخول إلى حسابك."
+  "Your password was reset by an administrator. You must set a new password before accessing your account.": "تمت إعادة تعيين كلمة مرورك بواسطة المشرف. يجب تعيين كلمة مرور جديدة قبل الدخول إلى حسابك.",
+  "Description": "الوصف",
+  "No description provided for this exercise.": "لا يوجد وصف لهذا التمرين.",
+  "Exercise video": "فيديو التمرين",
+  "Starts muted": "يبدأ مكتوم الصوت",
+  "Open in YouTube": "فتح في يوتيوب",
+  "External video link": "رابط فيديو خارجي",
+  "This video opens outside GymGenie in your browser.": "يُفتح هذا الفيديو خارج GymGenie في المتصفح.",
+  "Open video": "فتح الفيديو",
+  "No video available for this exercise.": "لا يتوفر فيديو لهذا التمرين.",
+  "Video link is not supported.": "رابط الفيديو غير مدعوم.",
+  "Could not open video link.": "تعذر فتح رابط الفيديو.",
+  "No exercise image available": "لا تتوفر صورة للتمرين",
+  "View exercise details": "عرض تفاصيل التمرين"
 }
