@@ -53,12 +53,18 @@ class AppAuthState {
     this.user,
     this.session,
     this.errorMessage,
+    this.isPasswordRecovery = false,
   });
 
   final AuthStatus status;
   final sb.User? user;
   final sb.Session? session;
   final String? errorMessage;
+
+  /// True when the session arrived via a Supabase password recovery deep link
+  /// ([sb.AuthChangeEvent.passwordRecovery]) and the user still needs to set
+  /// a new password.
+  final bool isPasswordRecovery;
 
   /// Whether the user is fully registered (not anonymous).
   bool get isRegistered =>
@@ -77,6 +83,7 @@ class AppAuthState {
     sb.User? user,
     sb.Session? session,
     Object? errorMessage = _unset,
+    bool? isPasswordRecovery,
   }) {
     return AppAuthState(
       status: status ?? this.status,
@@ -85,6 +92,7 @@ class AppAuthState {
       errorMessage: identical(errorMessage, _unset)
           ? this.errorMessage
           : errorMessage as String?,
+      isPasswordRecovery: isPasswordRecovery ?? this.isPasswordRecovery,
     );
   }
 }
@@ -112,14 +120,18 @@ class AuthNotifier extends StateNotifier<AppAuthState> {
       state = const AppAuthState(status: AuthStatus.unauthenticated);
     }
 
-    // Listen for auth state changes.
+    // Listen for auth state changes, including password recovery deep links.
     _authSubscription = _authService.authStateChanges.listen((event) {
       final session = event.session;
       if (session != null) {
+        final isRecovery = event.event == sb.AuthChangeEvent.passwordRecovery ||
+            (state.isPasswordRecovery &&
+                event.event != sb.AuthChangeEvent.signedIn);
         state = AppAuthState(
           status: AuthStatus.authenticated,
           user: session.user,
           session: session,
+          isPasswordRecovery: isRecovery,
         );
       } else {
         state = const AppAuthState(status: AuthStatus.unauthenticated);
@@ -133,12 +145,17 @@ class AuthNotifier extends StateNotifier<AppAuthState> {
     super.dispose();
   }
 
-  /// Sign in with email and password.
+  /// Sign in with email and password. Ignores duplicate requests while loading.
   Future<void> signIn({
     required String email,
     required String password,
   }) async {
-    state = state.copyWith(status: AuthStatus.loading, errorMessage: null);
+    if (state.status == AuthStatus.loading) return;
+    state = state.copyWith(
+      status: AuthStatus.loading,
+      errorMessage: null,
+      isPasswordRecovery: false,
+    );
     final result = await _authService.signIn(
       email: email,
       password: password,
@@ -174,7 +191,7 @@ class AuthNotifier extends StateNotifier<AppAuthState> {
       newPassword: newPassword,
     );
     if (result is ApiSuccess<void>) {
-      _syncCurrentSession();
+      _syncCurrentSession(clearPasswordRecovery: true);
     }
     return result;
   }
@@ -187,18 +204,20 @@ class AuthNotifier extends StateNotifier<AppAuthState> {
       newPassword: newPassword,
     );
     if (result is ApiSuccess<void>) {
-      _syncCurrentSession();
+      _syncCurrentSession(clearPasswordRecovery: true);
     }
     return result;
   }
 
-  void _syncCurrentSession() {
+  void _syncCurrentSession({bool clearPasswordRecovery = false}) {
     final session = _authService.currentSession;
     if (session != null) {
       state = AppAuthState(
         status: AuthStatus.authenticated,
         user: _authService.currentUser ?? session.user,
         session: session,
+        isPasswordRecovery:
+            clearPasswordRecovery ? false : state.isPasswordRecovery,
       );
     }
   }

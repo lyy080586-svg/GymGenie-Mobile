@@ -58,6 +58,7 @@ class GgScaffold extends StatelessWidget {
     this.maxContentWidth = 840,
     this.constrainBody = true,
     this.showAppBar = true,
+    this.automaticallyImplyLeading = true,
   });
 
   final Widget body;
@@ -73,6 +74,7 @@ class GgScaffold extends StatelessWidget {
   final double maxContentWidth;
   final bool constrainBody;
   final bool showAppBar;
+  final bool automaticallyImplyLeading;
 
   @override
   Widget build(BuildContext context) {
@@ -100,6 +102,7 @@ class GgScaffold extends StatelessWidget {
     return Scaffold(
       appBar: showAppBar && (title != null || actions != null || leading != null)
           ? AppBar(
+              automaticallyImplyLeading: automaticallyImplyLeading,
               leading: leading,
               title: title == null
                   ? null

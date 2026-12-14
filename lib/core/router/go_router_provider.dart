@@ -176,6 +176,14 @@ GoRouter createAppGoRouter({
         return '${AppRoutes.resetPassword}?mandatory=true';
       }
 
+      // 4b. Password recovery deep-link guard.
+      if (authState.isPasswordRecovery) {
+        if (location == AppRoutes.resetPassword) {
+          return null;
+        }
+        return AppRoutes.resetPassword;
+      }
+
       // 5. Authenticated without mandatory password change: resolve role.
       final role = profileAsync.valueOrNull?['role'] as String?;
       final roleHome = AppRoutes.homeForRole(role);

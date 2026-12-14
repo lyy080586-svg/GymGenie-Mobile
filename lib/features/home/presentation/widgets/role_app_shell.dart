@@ -336,7 +336,7 @@ class TraineeProgressPlaceholderTab extends StatelessWidget {
             icon: Icons.trending_up_rounded,
             title: l10n.text('Progress tracking is coming in the next release.'),
             message: l10n.text(
-              'Monthly progress photos and body metrics will be enabled once privacy checks are completed.',
+              'Monthly progress photos will be enabled once privacy checks are completed.',
             ),
           ),
         ),

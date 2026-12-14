@@ -1,15 +1,18 @@
 /// GymGenie — Reset Password Page
 ///
-/// Allows user arriving from recovery deep link to set a new password.
+/// Allows a user arriving from a recovery deep link or mandatory password
+/// reset to set a new password.
 library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:gym_genie/core/auth/auth_providers.dart';
+import 'package:gym_genie/core/design_system/design_system.dart';
 import 'package:gym_genie/core/network/api_response.dart';
 import 'package:gym_genie/core/router/app_router.dart';
 import 'package:gym_genie/core/theme/app_theme.dart';
+import 'package:gym_genie/features/auth/presentation/widgets/auth_widgets.dart';
 import 'package:gym_genie/l10n/app_localizations.dart';
 
 class ResetPasswordPage extends ConsumerStatefulWidget {
@@ -26,9 +29,8 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
   final _newPasswordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
 
-  bool _obscureNew = true;
-  bool _obscureConfirm = true;
   bool _isLoading = false;
+  String? _errorMessage;
 
   @override
   void dispose() {
@@ -45,16 +47,16 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
     final confirmPassword = _confirmPasswordController.text;
 
     if (newPassword != confirmPassword) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(context.l10n.text('New passwords do not match.')),
-          backgroundColor: context.tokens.error,
-        ),
-      );
+      setState(() {
+        _errorMessage = context.l10n.text('New passwords do not match.');
+      });
       return;
     }
 
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
 
     final result = await ref
         .read(authNotifierProvider.notifier)
@@ -67,15 +69,11 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
       case ApiSuccess():
         final authState = ref.read(authNotifierProvider);
         if (widget.isMandatory && authState.mustChangePassword) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            AppTheme.feedbackSnackBar(
-              context,
-              message: context.l10n.text(
-                'Failed to complete mandatory password change. Please try again.',
-              ),
-              isError: true,
-            ),
-          );
+          setState(() {
+            _errorMessage = context.l10n.text(
+              'Failed to complete mandatory password change. Please try again.',
+            );
+          });
           return;
         }
         ScaffoldMessenger.of(context).showSnackBar(
@@ -95,202 +93,166 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
           }
         }
       case ApiFailure(:final exception):
-        ScaffoldMessenger.of(context).showSnackBar(
-          AppTheme.feedbackSnackBar(
-            context,
-            message: context.l10n.error(exception.message),
-            isError: true,
-          ),
-        );
+        setState(() => _errorMessage = exception.message);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final l10n = context.l10n;
+
     return PopScope(
       canPop: !widget.isMandatory,
-      child: Scaffold(
-        appBar: AppBar(
-          title: Text(context.l10n.text(widget.isMandatory ? 'Password Change Required' : 'Create New Password')),
-          automaticallyImplyLeading: !widget.isMandatory,
-          actions: [
-            if (widget.isMandatory)
-              TextButton(
-                onPressed: () async {
-                  await ref.read(authNotifierProvider.notifier).signOut();
-                  if (context.mounted) {
-                    context.navReplace(AppRoutes.login);
-                  }
-                },
-                child: Text(context.l10n.text('Sign Out')),
-              ),
-          ],
+      child: GgScaffold(
+        title: l10n.text(
+          widget.isMandatory
+              ? 'Password Change Required'
+              : 'Create New Password',
         ),
-        body: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(AppTheme.spacingLg),
-              child: Align(
-                alignment: AlignmentDirectional.topCenter,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 480),
-                  child: Form(
-                key: _formKey,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 72,
-                      height: 72,
-                      decoration: BoxDecoration(
-                        gradient: context.tokens.primaryGradient,
-                        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+        automaticallyImplyLeading: !widget.isMandatory,
+        constrainBody: false,
+        actions: widget.isMandatory
+            ? [
+                GgButton(
+                  label: l10n.text('Sign Out'),
+                  variant: GgButtonVariant.ghost,
+                  onPressed: _isLoading
+                      ? null
+                      : () async {
+                          await ref
+                              .read(authNotifierProvider.notifier)
+                              .signOut();
+                          if (context.mounted) {
+                            context.navReplace(AppRoutes.login);
+                          }
+                        },
+                ),
+              ]
+            : null,
+        body: LayoutBuilder(
+          builder: (context, constraints) => SingleChildScrollView(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: constraints.maxHeight),
+              child: Center(
+                child: GgConstrainedContent(
+                  maxWidth: 460,
+                  padding: EdgeInsetsDirectional.symmetric(
+                    horizontal: tokens.spacingMd,
+                    vertical: tokens.spacingLg,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      AuthHeader(
+                        icon: Icons.lock_outline_rounded,
+                        title: l10n.text(
+                          widget.isMandatory
+                              ? 'Password Change Required'
+                              : 'Set New Password',
+                        ),
+                        subtitle: l10n.text(
+                          widget.isMandatory
+                              ? 'Your password was reset by an administrator. You must set a new password before accessing your account.'
+                              : 'Enter and confirm your new account password below.',
+                        ),
                       ),
-                      child: const Icon(
-                        Icons.lock_outline,
-                        size: 36,
-                        color: Colors.white,
-                      ),
-                    ),
-                    const SizedBox(height: AppTheme.spacingLg),
-                    Text(
-                      context.l10n.text(widget.isMandatory ? 'Password Change Required' : 'Set New Password'),
-                      style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
-                    ),
-                    const SizedBox(height: AppTheme.spacingSm),
-                    Text(
-                      context.l10n.text(widget.isMandatory
-                          ? 'Your password was reset by an administrator. You must set a new password before accessing your account.'
-                          : 'Enter and confirm your new account password below.'),
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                            color: context.tokens.onSurfaceMuted,
-                          ),
-                    ),
-                    if (widget.isMandatory) ...[
-                      const SizedBox(height: AppTheme.spacingMd),
-                      Container(
-                        key: const ValueKey('mandatory-password-banner'),
-                        padding: const EdgeInsets.all(AppTheme.spacingMd),
-                        decoration: BoxDecoration(
-                          color: context.tokens.warningContainer,
-                          borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-                          border: Border.all(
-                            color: context.tokens.warning.withValues(alpha: 0.35),
+                      if (widget.isMandatory) ...[
+                        SizedBox(height: tokens.spacingMd),
+                        AuthInlineBanner(
+                          key: const ValueKey('mandatory-password-banner'),
+                          tone: GgStatusTone.warning,
+                          icon: Icons.info_outline_rounded,
+                          message: l10n.text(
+                            'Please create a strong new password to secure your account.',
                           ),
                         ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.info_outline,
-                              color: context.tokens.onWarningContainer,
-                              size: 20,
-                            ),
-                            const SizedBox(width: AppTheme.spacingSm),
-                            Expanded(
-                              child: Text(
-                                context.l10n.text('Please create a strong new password to secure your account.'),
-                                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                      color: context.tokens.onWarningContainer,
-                                      fontWeight: FontWeight.w500,
-                                    ),
+                      ],
+                      SizedBox(height: tokens.spacingLg),
+                      GgCard(
+                        padding: EdgeInsetsDirectional.all(tokens.spacingLg),
+                        child: Form(
+                          key: _formKey,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (_errorMessage != null) ...[
+                                AuthInlineBanner.fromError(
+                                  context,
+                                  _errorMessage!,
+                                  key: const ValueKey(
+                                    'reset-password-error-banner',
+                                  ),
+                                ),
+                                SizedBox(height: tokens.spacingMd),
+                              ],
+                              GgPasswordField(
+                                controller: _newPasswordController,
+                                label: l10n.text('New Password'),
+                                textInputAction: TextInputAction.next,
+                                enabled: !_isLoading,
+                                autofillHints: const [
+                                  AutofillHints.newPassword,
+                                ],
+                                validator: (value) {
+                                  if (value == null || value.isEmpty) {
+                                    return l10n.text(
+                                      'Please enter a new password',
+                                    );
+                                  }
+                                  if (value.length < 6) {
+                                    return l10n.text(
+                                      'Password must be at least 6 characters',
+                                    );
+                                  }
+                                  return null;
+                                },
                               ),
-                            ),
-                          ],
+                              SizedBox(height: tokens.spacingMd),
+                              GgPasswordField(
+                                controller: _confirmPasswordController,
+                                label: l10n.text('Confirm New Password'),
+                                textInputAction: TextInputAction.done,
+                                enabled: !_isLoading,
+                                autofillHints: const [
+                                  AutofillHints.newPassword,
+                                ],
+                                onFieldSubmitted: (_) => _handleUpdate(),
+                                validator: (value) {
+                                  if (value == null || value.isEmpty) {
+                                    return l10n.text(
+                                      'Please confirm your new password',
+                                    );
+                                  }
+                                  if (value != _newPasswordController.text) {
+                                    return l10n.text(
+                                      'New passwords do not match.',
+                                    );
+                                  }
+                                  return null;
+                                },
+                              ),
+                              SizedBox(height: tokens.spacingLg),
+                              GgButton(
+                                label: l10n.text('Save New Password'),
+                                isLoading: _isLoading,
+                                expand: true,
+                                onPressed: _handleUpdate,
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ],
-                  const SizedBox(height: AppTheme.spacingXl),
-
-                  // New Password
-                  TextFormField(
-                    controller: _newPasswordController,
-                    obscureText: _obscureNew,
-                    textInputAction: TextInputAction.next,
-                    decoration: InputDecoration(
-                      labelText: context.l10n.text('New Password'),
-                      prefixIcon: const Icon(Icons.lock_outline),
-                      suffixIcon: IconButton(
-                        icon: Icon(
-                          _obscureNew
-                              ? Icons.visibility_off_outlined
-                              : Icons.visibility_outlined,
-                        ),
-                        onPressed: () {
-                          setState(() => _obscureNew = !_obscureNew);
-                        },
-                      ),
-                    ),
-                    validator: (value) {
-                      if (value == null || value.isEmpty) {
-                        return context.l10n.text('Please enter a new password');
-                      }
-                      if (value.length < 6) {
-                        return context.l10n.text('Password must be at least 6 characters');
-                      }
-                      return null;
-                    },
                   ),
-                  const SizedBox(height: AppTheme.spacingMd),
-
-                  // Confirm New Password
-                  TextFormField(
-                    controller: _confirmPasswordController,
-                    obscureText: _obscureConfirm,
-                    textInputAction: TextInputAction.done,
-                    onFieldSubmitted: (_) => _handleUpdate(),
-                    decoration: InputDecoration(
-                      labelText: context.l10n.text('Confirm New Password'),
-                      prefixIcon: const Icon(Icons.lock_outline),
-                      suffixIcon: IconButton(
-                        icon: Icon(
-                          _obscureConfirm
-                              ? Icons.visibility_off_outlined
-                              : Icons.visibility_outlined,
-                        ),
-                        onPressed: () {
-                          setState(() => _obscureConfirm = !_obscureConfirm);
-                        },
-                      ),
-                    ),
-                    validator: (value) {
-                      if (value == null || value.isEmpty) {
-                        return context.l10n.text('Please confirm your new password');
-                      }
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: AppTheme.spacingLg),
-
-                  // Submit Button
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton(
-                      onPressed: _isLoading ? null : _handleUpdate,
-                      child: _isLoading
-                          ? SizedBox(
-                              height: 20,
-                              width: 20,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: context.tokens.onSurfaceMuted,
-                              ),
-                            )
-                          : Text(context.l10n.text('Save New Password')),
-                    ),
-                  ),
-                ],
+                ),
               ),
-            ),
-            ),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
-}
-
