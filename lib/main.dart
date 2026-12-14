@@ -4,7 +4,6 @@
 /// the app wrapped in a [ProviderScope] for Riverpod DI.
 library;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -199,11 +198,9 @@ class GymGenieApp extends ConsumerStatefulWidget {
   const GymGenieApp({
     super.key,
     this.initialRoute = AppRoutes.splash,
-    this.enableDebugRoutes = kDebugMode,
   });
 
   final String initialRoute;
-  final bool enableDebugRoutes;
 
   @override
   ConsumerState<GymGenieApp> createState() => _GymGenieAppState();
@@ -221,7 +218,6 @@ class _GymGenieAppState extends ConsumerState<GymGenieApp> {
       ref: ref,
       refreshListenable: _refreshNotifier,
       initialLocation: widget.initialRoute,
-      enableDebugRoutes: widget.enableDebugRoutes,
     );
   }
 

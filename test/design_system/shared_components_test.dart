@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_genie/core/design_system/design_system.dart';
-import 'package:gym_genie/core/design_system/gallery/component_gallery_page.dart';
 import 'package:gym_genie/core/theme/app_theme.dart';
 import 'package:gym_genie/l10n/app_localizations.dart';
 
@@ -156,34 +155,6 @@ void main() {
       expect(find.text('Sheet content'), findsNothing);
     });
 
-    testWidgets('ComponentGalleryPage renders without overflow at 320dp and 1.3x scale (EN & AR)',
-        (tester) async {
-      tester.view.physicalSize = const Size(320, 800);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-
-      for (final locale in const [Locale('en'), Locale('ar')]) {
-        for (final mode in const [ThemeMode.light, ThemeMode.dark]) {
-          await tester.pumpWidget(
-            _wrap(
-              locale: locale,
-              themeMode: mode,
-              textScale: 1.3,
-              child: const ComponentGalleryPage(),
-            ),
-          );
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 100));
-          expect(
-            tester.takeException(),
-            isNull,
-            reason: 'Overflow or exception in $locale / $mode at 320dp 1.3x',
-          );
-        }
-      }
-    });
-
     test('en.json and ar.json have identical non-empty keys', () {
       final enMap = Map<String, dynamic>.from(
         jsonDecode(File('assets/l10n/en.json').readAsStringSync()) as Map,
@@ -205,51 +176,38 @@ void main() {
     });
 
     testWidgets(
-        'ComponentGalleryPage shows real active-theme hexes, contrast ratios, and full-width scroll at 1280x900',
+        'GgScaffold with constrainBody: false keeps full-width scroll and constrains GgConstrainedContent to <= 840dp',
         (tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
 
-      // Light mode: Surface variant is #F1F5F9.
       await tester.pumpWidget(
         _wrap(
           locale: const Locale('en'),
           themeMode: ThemeMode.light,
-          child: const ComponentGalleryPage(),
-        ),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
-
-      expect(find.textContaining('#F1F5F9'), findsOneWidget);
-      expect(find.textContaining(':1'), findsWidgets);
-
-      // Scrollable spans full 1280dp viewport while inner GgCard is <= 840dp.
-      final scrollableSize = tester.getSize(find.byType(ListView));
-      expect(scrollableSize.width, 1280);
-      final cardSize = tester.getSize(find.byType(GgCard).first);
-      expect(cardSize.width, lessThanOrEqualTo(840));
-
-      // Dark mode Arabic RTL: Surface variant switches to #1E293B (not #F1F5F9).
-      await tester.pumpWidget(
-        KeyedSubtree(
-          key: const ValueKey('dark-ar-gallery'),
-          child: _wrap(
-            locale: const Locale('ar'),
-            themeMode: ThemeMode.dark,
-            child: const ComponentGalleryPage(),
+          child: GgScaffold(
+            title: 'Wide layout',
+            constrainBody: false,
+            body: ListView(
+              children: const [
+                GgConstrainedContent(
+                  maxWidth: 840,
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: GgCard(child: Text('Card body')),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
 
-      expect(find.textContaining('#1E293B'), findsOneWidget);
-      expect(find.textContaining('#F1F5F9'), findsNothing);
       expect(tester.getSize(find.byType(ListView)).width, 1280);
-      expect(tester.getSize(find.byType(GgCard).first).width, lessThanOrEqualTo(840));
+      expect(tester.getSize(find.byType(GgCard)).width, lessThanOrEqualTo(840));
     });
   });
 }

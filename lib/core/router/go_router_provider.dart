@@ -1,11 +1,9 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:gym_genie/core/auth/auth_providers.dart';
 import 'package:gym_genie/core/auth/profile_provider.dart';
-import 'package:gym_genie/core/design_system/gallery/component_gallery_page.dart';
 import 'package:gym_genie/core/router/app_router.dart';
 import 'package:gym_genie/features/auth/presentation/pages/forgot_password_page.dart';
 import 'package:gym_genie/features/auth/presentation/pages/login_page.dart';
@@ -136,13 +134,11 @@ const List<RoleTabSpec> traineeTabs = [
 ];
 
 /// Builds the application [GoRouter] with auth guards, mandatory password
-/// change lock-in, role guards, stateful role shells, and debug-only gallery
-/// route gating.
+/// change lock-in, role guards, and stateful role shells.
 GoRouter createAppGoRouter({
   required WidgetRef ref,
   required RouterRefreshNotifier refreshListenable,
   String initialLocation = AppRoutes.splash,
-  bool enableDebugRoutes = kDebugMode,
 }) {
   return GoRouter(
     initialLocation: initialLocation,
@@ -151,13 +147,6 @@ GoRouter createAppGoRouter({
       final authState = ref.read(authNotifierProvider);
       final profileAsync = ref.read(currentProfileProvider);
       final location = state.uri.path;
-
-      // 1. Debug-only route guard.
-      if (location.startsWith('/debug') && !enableDebugRoutes) {
-        return authState.status == AuthStatus.authenticated
-            ? AppRoutes.home
-            : AppRoutes.login;
-      }
 
       final isPublicAuthRoute = location == AppRoutes.login ||
           location == AppRoutes.forgotPassword ||
@@ -274,19 +263,12 @@ GoRouter createAppGoRouter({
           return ExerciseDetailPage(exerciseId: id);
         },
       ),
-      GoRoute(
-        path: AppRoutes.debugGallery,
-        builder: (_, __) => enableDebugRoutes
-            ? const ComponentGalleryPage()
-            : const SizedBox.shrink(),
-      ),
 
       // ── Owner Stateful Shell (4 tabs: Overview, People, Subscriptions, Chat)
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) => RoleAppShell(
           navigationShell: navigationShell,
           tabs: ownerTabs,
-          enableDebugRoutes: enableDebugRoutes,
         ),
         branches: [
           StatefulShellBranch(
@@ -353,7 +335,6 @@ GoRouter createAppGoRouter({
         builder: (context, state, navigationShell) => RoleAppShell(
           navigationShell: navigationShell,
           tabs: trainerTabs,
-          enableDebugRoutes: enableDebugRoutes,
         ),
         branches: [
           StatefulShellBranch(
@@ -412,7 +393,6 @@ GoRouter createAppGoRouter({
         builder: (context, state, navigationShell) => RoleAppShell(
           navigationShell: navigationShell,
           tabs: traineeTabs,
-          enableDebugRoutes: enableDebugRoutes,
         ),
         branches: [
           StatefulShellBranch(

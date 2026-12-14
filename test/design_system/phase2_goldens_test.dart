@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gym_genie/core/design_system/gallery/component_gallery_page.dart';
 import 'package:gym_genie/core/router/go_router_provider.dart';
 import 'package:gym_genie/core/theme/app_theme.dart';
 import 'package:gym_genie/features/home/presentation/widgets/role_app_shell.dart';
@@ -288,28 +287,6 @@ void main() {
     for (final (themeKey, themeMode) in themes) {
       for (final (langKey, locale) in locales) {
         final isArabic = langKey == 'ar';
-
-        testWidgets('gallery_${themeKey}_$langKey', (tester) async {
-          tester.view.physicalSize = const Size(412, 2300);
-          tester.view.devicePixelRatio = 1.0;
-          addTearDown(tester.view.resetPhysicalSize);
-          addTearDown(tester.view.resetDevicePixelRatio);
-
-          await tester.pumpWidget(
-            _goldenApp(
-              locale: locale,
-              themeMode: themeMode,
-              home: const ComponentGalleryPage(),
-            ),
-          );
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 250));
-
-          await expectLater(
-            find.byType(MaterialApp),
-            matchesGoldenFile('goldens/gallery_${themeKey}_$langKey.png'),
-          );
-        });
 
         testWidgets('owner_sample_${themeKey}_$langKey', (tester) async {
           tester.view.physicalSize = const Size(390, 1260);

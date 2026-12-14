@@ -5,11 +5,9 @@
 /// when present and fall back to [Navigator] otherwise.
 library;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-import 'package:gym_genie/core/design_system/gallery/component_gallery_page.dart';
 import 'package:gym_genie/features/auth/presentation/pages/forgot_password_page.dart';
 import 'package:gym_genie/features/auth/presentation/pages/login_page.dart';
 import 'package:gym_genie/features/auth/presentation/pages/reset_password_page.dart';
@@ -48,9 +46,6 @@ abstract final class AppRoutes {
   static const String traineeNutrition = '/trainee/nutrition';
   static const String traineeProgress = '/trainee/progress';
   static const String traineeChat = '/trainee/chat';
-
-  // Debug-only design system gallery
-  static const String debugGallery = '/debug/gallery';
 
   static String homeForRole(String? role) => switch (role) {
         'owner' => ownerOverview,
@@ -136,9 +131,6 @@ abstract final class AppRouter {
           );
         }
         return _slide(ExerciseDetailPage(exerciseId: exerciseId));
-
-      case AppRoutes.debugGallery when kDebugMode:
-        return _slide(const ComponentGalleryPage());
 
       default:
         return _fade(

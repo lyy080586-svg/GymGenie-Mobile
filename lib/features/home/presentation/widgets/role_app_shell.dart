@@ -34,13 +34,11 @@ class RoleAppShell extends ConsumerWidget {
   const RoleAppShell({
     required this.navigationShell,
     required this.tabs,
-    required this.enableDebugRoutes,
     super.key,
   });
 
   final StatefulNavigationShell navigationShell;
   final List<RoleTabSpec> tabs;
-  final bool enableDebugRoutes;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -64,12 +62,6 @@ class RoleAppShell extends ConsumerWidget {
           appBar: AppBar(
             title: Text(l10n.text(currentTab.labelKey)),
             actions: [
-              if (enableDebugRoutes)
-                IconButton(
-                  tooltip: l10n.text('Component gallery'),
-                  icon: const Icon(Icons.palette_outlined),
-                  onPressed: () => context.navPush(AppRoutes.debugGallery),
-                ),
               IconButton(
                 tooltip: l10n.text('Settings'),
                 icon: const Icon(Icons.settings_outlined),

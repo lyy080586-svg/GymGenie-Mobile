@@ -4,7 +4,6 @@
 /// for all authenticated roles (Owner, Trainer, Trainee).
 library;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -585,18 +584,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                         if (value != null) preferenceController.setTheme(value);
                       },
                     ),
-                    if (kDebugMode) ...[
-                      const SizedBox(height: AppTheme.spacingMd),
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.palette_outlined),
-                        title: Text(
-                          context.l10n.text('Design system gallery (Debug)'),
-                        ),
-                        trailing: const Icon(Icons.chevron_right_rounded),
-                        onTap: () => context.navPush(AppRoutes.debugGallery),
-                      ),
-                    ],
                   ],
                 ),
               ),

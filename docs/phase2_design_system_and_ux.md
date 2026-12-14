@@ -55,7 +55,6 @@
 | `GgConfirmDialog` | `gg_confirm_dialog.dart` | Primary and destructive confirmation dialog |
 | `GgSkeletonBox`, `GgSkeletonCard`, `GgSkeletonList` | `gg_skeleton.dart` | Calm, non-blocking loading placeholders |
 | `GgEmptyState`, `GgErrorState`, `GgOfflineState` | `gg_feedback_states.dart` | Honest empty, recoverable error, and offline network states |
-| `ComponentGalleryPage` | `gallery/component_gallery_page.dart` | Debug-only live catalog reachable at `/debug/gallery` when `kDebugMode` is true |
 
 ---
 
@@ -93,15 +92,13 @@ flowchart TD
   OwnerShell --> Settings["/settings (AppBar)"]
   TrainerShell --> Settings
   TraineeShell --> Settings
-  Settings -. "kDebugMode only" .-> Gallery["/debug/gallery (Component Gallery)"]
 ```
 
 ### Guard Rules (`lib/core/router/go_router_provider.dart`)
-1. **Debug Guard:** `/debug/*` redirects away whenever `enableDebugRoutes` (`kDebugMode`) is `false`.
-2. **Auth Guard:** Unauthenticated access to any protected route—and mid-session sign-out or session expiry—immediately redirects to `/login`.
-3. **Mandatory Password Guard:** `mustChangePassword == true` locks navigation strictly onto `/reset-password?mandatory=true` until cleared.
-4. **Role Guard:** Cross-role routes (`/owner/*`, `/trainer/*`, `/trainee/*`) immediately redirect to the authenticated user's own role home route.
-5. **State Preservation:** Each role uses `StatefulShellRoute.indexedStack`, keeping scroll positions, search queries, and filters alive across tab switches.
+1. **Auth Guard:** Unauthenticated access to any protected route—and mid-session sign-out or session expiry—immediately redirects to `/login`.
+2. **Mandatory Password Guard:** `mustChangePassword == true` locks navigation strictly onto `/reset-password?mandatory=true` until cleared.
+3. **Role Guard:** Cross-role routes (`/owner/*`, `/trainer/*`, `/trainee/*`) immediately redirect to the authenticated user's own role home route.
+4. **State Preservation:** Each role uses `StatefulShellRoute.indexedStack`, keeping scroll positions, search queries, and filters alive across tab switches.
 
 ---
 
@@ -132,8 +129,7 @@ flowchart LR
 ---
 
 ## 6. Role Sample Screens & Visual Golden Coverage
-All 4 visual targets are verified in `test/design_system/phase2_goldens_test.dart` with real `Inter`, `NotoSansArabic`, and `MaterialIcons` fonts loaded across **Light/Dark × English (LTR)/Arabic (RTL)** (16 golden PNGs in `test/design_system/goldens/`), plus `320dp` width & `1.3x` text scale overflow tests:
-1. **Component Gallery:** `gallery_{light,dark}_{en,ar}.png`
-2. **Owner Sample (`Overview`):** `owner_sample_{light,dark}_{en,ar}.png`
-3. **Trainer Sample (`Today`):** `trainer_sample_{light,dark}_{en,ar}.png`
-4. **Trainee Sample (`Home`):** `trainee_sample_{light,dark}_{en,ar}.png`
+All 3 role sample screens are verified in `test/design_system/phase2_goldens_test.dart` with real `Inter`, `NotoSansArabic`, and `MaterialIcons` fonts loaded across **Light/Dark × English (LTR)/Arabic (RTL)** (12 golden PNGs in `test/design_system/goldens/`), plus `320dp` width & `1.3x` text scale overflow tests:
+1. **Owner Sample (`Overview`):** `owner_sample_{light,dark}_{en,ar}.png`
+2. **Trainer Sample (`Today`):** `trainer_sample_{light,dark}_{en,ar}.png`
+3. **Trainee Sample (`Home`):** `trainee_sample_{light,dark}_{en,ar}.png`

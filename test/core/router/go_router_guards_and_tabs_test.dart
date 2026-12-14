@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_genie/core/auth/auth_providers.dart';
 import 'package:gym_genie/core/auth/profile_provider.dart';
-import 'package:gym_genie/core/design_system/gallery/component_gallery_page.dart';
 import 'package:gym_genie/core/network/api_response.dart';
 import 'package:gym_genie/core/preferences/app_preferences.dart';
 import 'package:gym_genie/core/router/app_router.dart';
@@ -166,7 +165,6 @@ void main() {
     required Map<String, dynamic> profile,
     bool authenticated = true,
     bool mustChangePassword = false,
-    bool enableDebugRoutes = false,
   }) {
     if (!authenticated) {
       when(() => authService.currentSession).thenReturn(null);
@@ -192,7 +190,6 @@ void main() {
       ],
       child: GymGenieApp(
         initialRoute: initialRoute,
-        enableDebugRoutes: enableDebugRoutes,
       ),
     );
   }
@@ -342,48 +339,6 @@ void main() {
       await tester.tap(find.widgetWithText(NavigationDestination, 'People'));
       await tester.pumpAndSettle();
       expect(find.text('Nadia'), findsOneWidget);
-    });
-  });
-
-  group('Debug-only gallery route guard', () {
-    testWidgets('blocks /debug/gallery when enableDebugRoutes is false',
-        (tester) async {
-      await tester.pumpWidget(
-        buildApp(
-          initialRoute: AppRoutes.debugGallery,
-          profile: const {
-            'id': 'u',
-            'role': 'owner',
-            'full_name': 'Alex Owner',
-            'is_active': true,
-          },
-          enableDebugRoutes: false,
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.byType(ComponentGalleryPage), findsNothing);
-      expect(find.byType(OwnerOverviewPage), findsOneWidget);
-    });
-
-    testWidgets('allows /debug/gallery when enableDebugRoutes is true',
-        (tester) async {
-      await tester.pumpWidget(
-        buildApp(
-          initialRoute: AppRoutes.debugGallery,
-          profile: const {
-            'id': 'u',
-            'role': 'owner',
-            'full_name': 'Alex Owner',
-            'is_active': true,
-          },
-          enableDebugRoutes: true,
-        ),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
-
-      expect(find.byType(ComponentGalleryPage), findsOneWidget);
     });
   });
 }
