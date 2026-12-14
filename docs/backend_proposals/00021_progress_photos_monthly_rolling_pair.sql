@@ -146,7 +146,7 @@ BEGIN
     ALTER TABLE public.progress_photos
       ADD CONSTRAINT progress_photos_storage_path_check
       CHECK (
-        storage_path LIKE trainee_id::text || '/%'
+        storage_path LIKE trainee_id::text || '/' || year::text || '/' || LPAD(month::text, 2, '0') || '/%'
         AND storage_path NOT LIKE '%..%'
         AND storage_path NOT LIKE '%//%'
         AND storage_path ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9]{4}/(0[1-9]|1[0-2])/[0-9a-zA-Z_-]+\.(jpg|jpeg|png|webp)$'
@@ -301,12 +301,14 @@ BEGIN
     RAISE EXCEPTION 'Year is out of valid range' USING ERRCODE = '22023';
   END IF;
 
-  -- Allow +/- 1 day UTC tolerance for client local timezones at month boundaries,
-  -- preventing backdating or future-dating arbitrary months.
-  v_min_ym := (EXTRACT(YEAR FROM (v_now_utc - INTERVAL '1 day'))::INTEGER * 100)
-            + EXTRACT(MONTH FROM (v_now_utc - INTERVAL '1 day'))::INTEGER;
-  v_max_ym := (EXTRACT(YEAR FROM (v_now_utc + INTERVAL '1 day'))::INTEGER * 100)
-            + EXTRACT(MONTH FROM (v_now_utc + INTERVAL '1 day'))::INTEGER;
+  -- Allow the exact real-world IANA timezone span (UTC-12 to UTC+14) around
+  -- server UTC time so trainees in Egypt (UTC+2 / UTC+3 DST) uploading at
+  -- 00:01 on the 1st land cleanly in their local month without allowing
+  -- arbitrary backdating or future-dating.
+  v_min_ym := (EXTRACT(YEAR FROM (v_now_utc - INTERVAL '12 hours'))::INTEGER * 100)
+            + EXTRACT(MONTH FROM (v_now_utc - INTERVAL '12 hours'))::INTEGER;
+  v_max_ym := (EXTRACT(YEAR FROM (v_now_utc + INTERVAL '14 hours'))::INTEGER * 100)
+            + EXTRACT(MONTH FROM (v_now_utc + INTERVAL '14 hours'))::INTEGER;
   v_target_ym := (p_year * 100) + p_month;
 
   IF v_target_ym < v_min_ym OR v_target_ym > v_max_ym THEN
@@ -433,6 +435,7 @@ BEGIN
   END IF;
 
   IF NOT public.is_active_user()
+     OR public.is_owner(v_caller)
      OR public.get_user_role(v_caller) <> 'trainee'::public.user_role THEN
     RAISE EXCEPTION 'Forbidden' USING ERRCODE = '42501';
   END IF;
