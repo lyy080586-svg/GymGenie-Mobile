@@ -4,14 +4,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gym_genie/core/auth/auth_providers.dart';
 import 'package:gym_genie/core/theme/app_theme.dart';
+import 'package:gym_genie/features/trainee/data/guided_workout_local_store.dart';
 import 'package:gym_genie/features/trainee/data/trainee_plan_service.dart';
 import 'package:gym_genie/features/trainee/data/workout_session_repository.dart';
+import 'package:gym_genie/features/trainee/domain/guided_workout/guided_workout_models.dart';
 import 'package:gym_genie/features/trainee/domain/workout_session_models.dart';
+import 'package:gym_genie/features/trainee/presentation/pages/guided_workout_page.dart';
 import 'package:gym_genie/features/trainee/presentation/pages/trainee_foundation_page.dart';
 import 'package:gym_genie/features/trainee/presentation/pages/workout_execution_page.dart';
 import 'package:gym_genie/features/trainee/presentation/providers/workout_execution_controller.dart';
 import 'package:gym_genie/l10n/app_localizations.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
 double _contrastRatio(Color a, Color b) {
   final la = a.computeLuminance();
@@ -148,24 +154,26 @@ void main() {
   });
 
   testWidgets(
-      'opening workout from nested shell shows single AppBar and Workout history scrolls clear on 320x568',
+      'opening workout from nested shell opens GuidedWorkoutPage with single AppBar and pinned Complete set on 320x568',
       (tester) async {
     tester.view.physicalSize = const Size(320, 568);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
+    final mockUser = _MockUser();
+    when(() => mockUser.id).thenReturn('trainee-test');
+
     await tester.pumpWidget(
       ProviderScope(
         key: UniqueKey(),
         overrides: [
           traineePlansReaderProvider.overrideWithValue(_FakeTraineePlans()),
-          workoutExecutionControllerProvider.overrideWith(
-            (ref) => WorkoutExecutionController(
-              repository: const BackendBlockedWorkoutSessionRepository(),
-              localStore: _MemoryWorkoutStore(),
-              traineeId: 'trainee-test',
-            ),
+          authNotifierProvider.overrideWith(
+            (_) => _StaticAuthNotifier(mockUser),
+          ),
+          guidedWorkoutLocalStoreProvider.overrideWithValue(
+            _MemoryGuidedWorkoutStore(),
           ),
         ],
         child: MaterialApp(
@@ -209,28 +217,18 @@ void main() {
     await tester.tap(find.text('Start workout'));
     await tester.pumpAndSettle();
 
-    // Only a single AppBar ("Workout session") is visible; shell's "Workout" AppBar & NavigationBar are covered.
+    // Opens GuidedWorkoutPage on root navigator: single AppBar, no NavigationBar.
+    expect(find.byType(GuidedWorkoutPage), findsOneWidget);
     expect(find.byType(AppBar), findsOneWidget);
     expect(find.text('Workout session'), findsOneWidget);
     expect(find.byType(NavigationBar), findsNothing);
 
-    // Scroll to bottom and verify Workout history is visible and tappable.
-    await tester.scrollUntilVisible(
-      find.text('Workout history'),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.pumpAndSettle();
-    final historyRect = tester.getRect(find.text('Workout history'));
-    expect(historyRect.bottom, lessThanOrEqualTo(568));
-
-    await tester.tap(find.text('Workout history'));
-    await tester.pumpAndSettle();
-    expect(
-      find.text('Workout history is not available until the backend is ready.'),
-      findsOneWidget,
-    );
-    expect(find.text('Retry'), findsNothing);
+    // Pinned Complete set button stays fully visible inside 320x568 viewport.
+    final completeFinder = find.byKey(const ValueKey('guided-complete-set-button'));
+    expect(completeFinder, findsOneWidget);
+    final completeRect = tester.getRect(completeFinder);
+    expect(completeRect.bottom, lessThanOrEqualTo(568));
+    expect(completeRect.top, greaterThanOrEqualTo(0));
   });
 }
 
@@ -448,6 +446,34 @@ class _FakeWorkoutRepository implements WorkoutSessionRepository {
 
   @override
   Future<List<WorkoutSession>> sessionHistory() async => const [];
+}
+
+class _MemoryGuidedWorkoutStore implements GuidedWorkoutLocalStore {
+  final Map<String, GuidedWorkoutState> _store = {};
+
+  @override
+  Future<GuidedWorkoutState?> load(String traineeId) async => _store[traineeId];
+
+  @override
+  Future<void> save(String traineeId, GuidedWorkoutState state) async {
+    _store[traineeId] = state;
+  }
+
+  @override
+  Future<void> clear(String traineeId) async {
+    _store.remove(traineeId);
+  }
+}
+
+class _MockUser extends Mock implements sb.User {}
+
+class _StaticAuthNotifier extends StateNotifier<AppAuthState>
+    implements AuthNotifier {
+  _StaticAuthNotifier(sb.User user)
+      : super(AppAuthState(status: AuthStatus.authenticated, user: user));
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _MemoryWorkoutStore implements WorkoutLocalStore {

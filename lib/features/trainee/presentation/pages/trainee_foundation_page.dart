@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gym_genie/core/design_system/design_system.dart';
 import 'package:gym_genie/core/theme/app_theme.dart';
 import 'package:gym_genie/features/trainee/domain/workout_session_models.dart';
-import 'package:gym_genie/features/trainee/presentation/pages/workout_execution_page.dart';
+import 'package:gym_genie/features/trainee/presentation/pages/guided_workout_page.dart';
 import 'package:gym_genie/features/trainee/presentation/providers/trainee_plans_provider.dart';
 import 'package:gym_genie/features/trainee/presentation/widgets/exercise_media_widgets.dart';
 import 'package:gym_genie/features/trainee/presentation/widgets/trainee_home_tab.dart';
@@ -36,7 +36,7 @@ class TraineeFoundationPage extends ConsumerWidget {
     void openWorkout(WorkoutPlanSelection selection) {
       Navigator.of(context, rootNavigator: true).push(
         MaterialPageRoute<void>(
-          builder: (_) => WorkoutExecutionPage(selection: selection),
+          builder: (_) => GuidedWorkoutPage(selection: selection),
         ),
       );
     }

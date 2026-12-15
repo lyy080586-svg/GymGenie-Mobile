@@ -55,6 +55,41 @@ class AppLocalizations {
     return text('{count} exercises', values: {'count': count});
   }
 
+  /// Plural-aware target repetition label for English and Arabic.
+  String targetReps(int count) {
+    if (locale.languageCode == 'ar') {
+      if (count == 1) return text('Target: 1 rep');
+      if (count == 2) return text('Target: 2 reps');
+      final mod100 = count % 100;
+      if (mod100 >= 3 && mod100 <= 10) {
+        return text('Target: {count} reps', values: {'count': count});
+      }
+      if (mod100 >= 11 && mod100 <= 99) {
+        return text('Target: {count} reps (11+)', values: {'count': count});
+      }
+      return text('Target: {count} reps (100+)', values: {'count': count});
+    }
+    if (count == 1) return text('Target: 1 rep');
+    return text('Target: {count} reps', values: {'count': count});
+  }
+
+  /// Completed vs total sets chip label.
+  String setsProgress(int done, int total) => text(
+        '{done}/{total} sets',
+        values: {'done': done, 'total': total},
+      );
+
+  /// Accessible spoken label for the guided rest countdown.
+  String restRemainingLabel(Duration remaining) {
+    final totalSeconds = remaining.inSeconds.clamp(0, 86400);
+    final minutes = totalSeconds ~/ 60;
+    final seconds = totalSeconds % 60;
+    return text(
+      'Rest time remaining: {minutes} min {seconds} s',
+      values: {'minutes': minutes, 'seconds': seconds},
+    );
+  }
+
   String _planCountLabel(String type, int count) {
     if (locale.languageCode == 'ar') {
       if (count == 0) return text('No $type plans');

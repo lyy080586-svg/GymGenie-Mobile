@@ -92,14 +92,16 @@ class _ExerciseVideoPanelState extends ConsumerState<ExerciseVideoPanel> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: tokens.spacingSm,
+            runSpacing: tokens.spacingXs,
             children: [
-              Expanded(
-                child: Text(
-                  l10n.text('Exercise video'),
-                  style: textTheme.titleMedium?.copyWith(
-                    color: tokens.onSurface,
-                  ),
+              Text(
+                l10n.text('Exercise video'),
+                style: textTheme.titleMedium?.copyWith(
+                  color: tokens.onSurface,
                 ),
               ),
               if (target.kind == ExerciseVideoKind.youtube)
