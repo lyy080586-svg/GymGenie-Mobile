@@ -36,7 +36,7 @@ dependencies:
   hive: ^2.2.3
 
   # Video Player & External Links
-  youtube_player_flutter: ^11.0.0
+  youtube_player_flutter: ^10.0.1
   url_launcher: ^6.3.3
 
   # Networking & Connectivity
