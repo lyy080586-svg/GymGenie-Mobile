@@ -1,16 +1,18 @@
 -- =============================================================================
--- GymGenie — Safe Non-Destructive Rollback for Proposed Migration 00022
+-- GymGenie — Safe Non-Destructive Rollback for Proposed Migration 00022 (v2)
 -- =============================================================================
 -- STATUS: PROPOSAL ONLY — DO NOT APPLY WITHOUT EXPLICIT APPROVAL.
 --
 -- Design principles:
 --   - NEVER drops workout_sessions, workout_exercise_logs, workout_set_logs, or
 --     monthly_workout_summaries tables or deletes recorded workout data.
---   - Drops the new trainee workout RPCs and idempotency ledger table (only if
---     no longer needed; workout data itself stays intact).
+--   - Drops the new trainee workout RPCs and idempotency ledger table (only holds
+--     request UUIDs, never workout data).
 --   - Intentionally DOES NOT re-grant EXECUTE on cleanup_detailed_logs or
 --     run_daily_maintenance to anon/authenticated because doing so would
 --     re-introduce a critical privilege-escalation vulnerability.
+--   - Keeps public.gym_timezone() in place while maintenance functions from 00022
+--     reference it (or drop after restoring 00002 maintenance definitions if desired).
 -- =============================================================================
 
 BEGIN;
@@ -20,7 +22,6 @@ DROP FUNCTION IF EXISTS public.finish_workout_session(UUID, UUID, TEXT, TIMESTAM
 DROP FUNCTION IF EXISTS public.log_workout_set(UUID, UUID, UUID, INTEGER, BOOLEAN, UUID, INTEGER, INTEGER, NUMERIC);
 DROP FUNCTION IF EXISTS public.start_workout_session(UUID, UUID, UUID, UUID, TIMESTAMPTZ, BOOLEAN);
 DROP FUNCTION IF EXISTS public._workout_session_payload(UUID);
-DROP FUNCTION IF EXISTS public.refresh_trainee_monthly_workout_summary(UUID, INTEGER, INTEGER);
 
 -- 2. Drop idempotency ledger (holds only request UUIDs, never workout data).
 DROP TABLE IF EXISTS public.workout_mutation_requests;
@@ -41,9 +42,6 @@ ALTER TABLE public.workout_exercise_logs
 ALTER TABLE public.workout_set_logs
   DROP CONSTRAINT IF EXISTS chk_workout_set_logs_bounds;
 
--- 4. Restore previous RLS policies from 00001 if required by legacy tooling
---    (commented-out Owner/Trainee-write restores should only be enabled if an
---    operator explicitly needs pre-00022 direct DML behavior).
 -- Note: Existing SELECT policies for active trainees and assigned trainers
 -- remain valid and safe without modification.
 

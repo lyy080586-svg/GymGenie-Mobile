@@ -1,34 +1,48 @@
 -- =============================================================================
--- GymGenie — Proposed Migration 00022: Workout Tracking Security, Lifecycle,
--- Immutable Prescription Snapshots, Idempotent RPCs, and Retention Hardening
+-- GymGenie — Proposed Migration 00022 (v2): Workout Tracking Security,
+-- Lifecycle, Immutable Prescription Snapshots, Africa/Cairo Timezone,
+-- Idempotent RPCs, and Retention Hardening
 -- =============================================================================
 -- STATUS: PROPOSAL ONLY — DO NOT APPLY WITHOUT EXPLICIT APPROVAL AND STAGING
---         VERIFICATION.
+--         VERIFICATION (00001..00018 -> 00019..00022).
 --
--- Addresses every workout-tracking blocker in docs/stage-2-production-diagnostic-report.md:
---   1. Adds explicit session lifecycle status ('in_progress', 'completed', 'abandoned')
---      and ended_at while keeping completed_at populated ONLY when status = 'completed'
---      for 100% GymGenie-Web backward compatibility.
---   2. Enforces at most one 'in_progress' session per trainee via partial unique index
---      and per-trainee advisory lock, auto-abandoning stale prior-day sessions.
---   3. Adds immutable prescription snapshot columns directly on workout_sessions and
---      workout_exercise_logs (with ON DELETE SET NULL FKs) plus UNIQUE (session_id,
---      sort_order) and UNIQUE (exercise_log_id, set_number).
---   4. Locks down SECURITY DEFINER maintenance routines (cleanup_detailed_logs,
---      run_daily_maintenance, generate_monthly_workout_summaries, etc.) to
---      service_role only, pins search_path = pg_catalog, public, and fixes the
---      month-boundary summary-before-prune retention bug.
---   5. Reconciles table grants & RLS: revokes direct INSERT/UPDATE/DELETE from
---      authenticated, removes Owner detail-read policies and Owner summary writes,
---      and requires public.is_active_user() on all Trainee and Trainer SELECT policies.
---   6. Adds idempotent trainee RPCs:
---      - public.start_workout_session(...)
---      - public.log_workout_set(...)
---      - public.finish_workout_session(...)
---      plus internal helper public.refresh_trainee_monthly_workout_summary(...).
+-- Revisions in v2:
+--   - Uses configurable gym timezone helper public.gym_timezone() = 'Africa/Cairo'
+--     for all month boundaries, monthly summaries, retention boundaries, and
+--     stale-session auto-abandon comparisons (DST-safe via PostgreSQL IANA tzdata).
+--   - Makes workout_exercise_logs.exercise_id nullable with ON DELETE SET NULL so
+--     Exercise Library deletions never fail (23503) or lose exercise_name_snapshot.
+--   - Deterministically renumbers any legacy duplicate (session_id, sort_order)
+--     rows before creating ux_workout_exercise_logs_session_sort_order (zero row
+--     deletions) and backfills prescribed_sets / prescribed_repetitions.
+--   - Prefers completed set rows when deduplicating legacy (exercise_log_id,
+--     set_number) rows.
+--   - Aligns generate_monthly_nutrition_summaries() to public.gym_timezone() and
+--     adds the same service_role runtime guard.
 -- =============================================================================
 
 BEGIN;
+
+-- -----------------------------------------------------------------------------
+-- 0. Configurable Gym Timezone Helper (Single Source of Truth)
+-- -----------------------------------------------------------------------------
+-- Defaults to 'Africa/Cairo' (IANA tzdata handles Egypt's EET UTC+2 and
+-- summer EEST UTC+3 DST transitions automatically). Can be overridden via
+-- database-level setting `ALTER DATABASE postgres SET app.gym_timezone = '...'`
+-- or by updating this function in one place.
+
+CREATE OR REPLACE FUNCTION public.gym_timezone()
+RETURNS TEXT
+LANGUAGE sql
+STABLE
+SET search_path = pg_catalog, public
+AS $$
+  SELECT COALESCE(NULLIF(current_setting('app.gym_timezone', true), ''), 'Africa/Cairo');
+$$;
+
+REVOKE ALL ON FUNCTION public.gym_timezone() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.gym_timezone() TO authenticated, service_role;
+
 
 -- -----------------------------------------------------------------------------
 -- 1. Session Lifecycle Enum, Columns, Backfill & Invariants
@@ -95,7 +109,7 @@ WHERE (completed_at IS NOT NULL AND (status <> 'completed' OR ended_at IS NULL))
    OR (completed_at IS NULL AND status = 'completed');
 
 -- Reconcile any pre-existing duplicate in_progress sessions per trainee:
--- keep the newest in_progress session and mark older ones abandoned.
+-- keep the newest in_progress session and mark older ones abandoned (zero deletes).
 WITH ranked_active AS (
   SELECT
     id,
@@ -157,8 +171,12 @@ ALTER TABLE public.workout_exercise_logs
   ADD COLUMN IF NOT EXISTS prescribed_rest_seconds INTEGER NOT NULL DEFAULT 120,
   ADD COLUMN IF NOT EXISTS prescribed_notes TEXT;
 
--- Replace workout_plan_exercise_id FK with ON DELETE SET NULL so trainer edits
--- or removals of plan exercises never break historical logs.
+-- Allow exercise_id to become NULL if an Owner deletes an exercise from the
+-- Exercise Library; exercise_name_snapshot preserves the performed exercise name.
+ALTER TABLE public.workout_exercise_logs
+  ALTER COLUMN exercise_id DROP NOT NULL;
+
+-- Replace FKs on workout_plan_exercise_id and exercise_id with ON DELETE SET NULL.
 DO $$
 DECLARE
   v_conname TEXT;
@@ -171,7 +189,10 @@ BEGIN
     WHERE ns.nspname = 'public'
       AND tbl.relname = 'workout_exercise_logs'
       AND con.contype = 'f'
-      AND pg_get_constraintdef(con.oid) LIKE '%(workout_plan_exercise_id)%'
+      AND (
+        pg_get_constraintdef(con.oid) LIKE '%(workout_plan_exercise_id)%'
+        OR pg_get_constraintdef(con.oid) LIKE '%(exercise_id)%'
+      )
   LOOP
     EXECUTE format('ALTER TABLE public.workout_exercise_logs DROP CONSTRAINT IF EXISTS %I', v_conname);
   END LOOP;
@@ -179,18 +200,57 @@ END $$;
 
 ALTER TABLE public.workout_exercise_logs
   ADD CONSTRAINT workout_exercise_logs_plan_exercise_id_fkey
-    FOREIGN KEY (workout_plan_exercise_id) REFERENCES public.workout_plan_exercises(id) ON DELETE SET NULL;
+    FOREIGN KEY (workout_plan_exercise_id) REFERENCES public.workout_plan_exercises(id) ON DELETE SET NULL,
+  ADD CONSTRAINT workout_exercise_logs_exercise_id_fkey
+    FOREIGN KEY (exercise_id) REFERENCES public.exercises(id) ON DELETE SET NULL;
 
--- Backfill exercise_name_snapshot for any pre-existing logs.
+-- Backfill exercise_name_snapshot, prescribed_sets, and prescribed_repetitions
+-- for any pre-existing logs.
 UPDATE public.workout_exercise_logs wel
-SET exercise_name_snapshot = COALESCE(wel.exercise_name_snapshot, e.name, 'Exercise')
-FROM public.exercises e
-WHERE wel.exercise_id = e.id
-  AND wel.exercise_name_snapshot IS NULL;
+SET exercise_name_snapshot = COALESCE(
+  wel.exercise_name_snapshot,
+  (SELECT e.name FROM public.exercises e WHERE e.id = wel.exercise_id),
+  'Exercise'
+)
+WHERE wel.exercise_name_snapshot IS NULL;
 
-UPDATE public.workout_exercise_logs
-SET exercise_name_snapshot = 'Exercise'
-WHERE exercise_name_snapshot IS NULL;
+UPDATE public.workout_exercise_logs wel
+SET
+  prescribed_sets = GREATEST(
+    wel.prescribed_sets,
+    COALESCE((SELECT wpe.sets FROM public.workout_plan_exercises wpe WHERE wpe.id = wel.workout_plan_exercise_id), 0),
+    COALESCE((SELECT COUNT(*)::INTEGER FROM public.workout_set_logs wsl WHERE wsl.exercise_log_id = wel.id), 0)
+  ),
+  prescribed_repetitions = GREATEST(
+    wel.prescribed_repetitions,
+    COALESCE((SELECT wpe.repetitions FROM public.workout_plan_exercises wpe WHERE wpe.id = wel.workout_plan_exercise_id), 0),
+    COALESCE((SELECT MAX(wsl.target_repetitions) FROM public.workout_set_logs wsl WHERE wsl.exercise_log_id = wel.id), 0)
+  )
+WHERE wel.prescribed_sets = 0 OR wel.prescribed_repetitions = 0;
+
+-- Deterministically renumber sort_order (0, 1, 2, ...) only for sessions that
+-- contain duplicate (session_id, sort_order) values — zero rows deleted.
+WITH sessions_with_dup_order AS (
+  SELECT DISTINCT session_id
+  FROM public.workout_exercise_logs
+  GROUP BY session_id, sort_order
+  HAVING COUNT(*) > 1
+),
+renumbered AS (
+  SELECT
+    wel.id,
+    (ROW_NUMBER() OVER (
+      PARTITION BY wel.session_id
+      ORDER BY wel.sort_order ASC, wel.created_at ASC, wel.id ASC
+    ) - 1)::INTEGER AS new_sort_order
+  FROM public.workout_exercise_logs wel
+  JOIN sessions_with_dup_order d ON d.session_id = wel.session_id
+)
+UPDATE public.workout_exercise_logs wel
+SET sort_order = r.new_sort_order
+FROM renumbered r
+WHERE wel.id = r.id
+  AND wel.sort_order IS DISTINCT FROM r.new_sort_order;
 
 ALTER TABLE public.workout_exercise_logs
   ALTER COLUMN exercise_name_snapshot SET NOT NULL,
@@ -207,11 +267,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_workout_exercise_logs_session_sort_order
   ON public.workout_exercise_logs (session_id, sort_order);
 
 -- Deduplicate any pre-existing duplicate (exercise_log_id, set_number) rows
--- before adding the unique constraint, keeping the newest row.
+-- before adding the unique constraint, preferring completed sets then newest.
 WITH dup_sets AS (
   SELECT
     id,
-    ROW_NUMBER() OVER (PARTITION BY exercise_log_id, set_number ORDER BY created_at DESC, id DESC) AS rn
+    ROW_NUMBER() OVER (
+      PARTITION BY exercise_log_id, set_number
+      ORDER BY is_completed DESC, created_at DESC, id DESC
+    ) AS rn
   FROM public.workout_set_logs
 )
 DELETE FROM public.workout_set_logs
@@ -236,6 +299,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_workout_set_logs_exercise_set_number
 -- -----------------------------------------------------------------------------
 -- 3. Idempotency Ledger for Offline Replay Safety
 -- -----------------------------------------------------------------------------
+-- Internal table accessible ONLY via SECURITY DEFINER RPCs and service_role.
+-- RLS is enabled with ZERO policies for anon/authenticated (default-deny), and
+-- all table privileges are revoked from PUBLIC, anon, and authenticated.
+-- Pruned after 30 rolling days by cleanup_detailed_logs().
 
 CREATE TABLE IF NOT EXISTS public.workout_mutation_requests (
   request_id  UUID        PRIMARY KEY,
@@ -260,7 +327,6 @@ GRANT ALL ON TABLE public.workout_mutation_requests TO service_role;
 -- 4. Table Grants & RLS Hardening (Privacy Boundary + No Direct Trainee DML)
 -- -----------------------------------------------------------------------------
 
--- Reconcile explicit least-privilege table grants.
 REVOKE ALL ON TABLE public.workout_sessions FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON TABLE public.workout_exercise_logs FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON TABLE public.workout_set_logs FROM PUBLIC, anon, authenticated;
@@ -352,6 +418,8 @@ CREATE POLICY workout_set_logs_trainer_select ON public.workout_set_logs
 
 -- Monthly workout summaries: read-only for active trainee & assigned trainer;
 -- remove Owner direct INSERT/UPDATE so summaries are server-generated only.
+-- (If you choose to allow Owner read-only aggregate summary visibility, add
+--  `CREATE POLICY monthly_workout_summaries_owner_select ... USING (public.is_active_user() AND public.is_owner(auth.uid()));`.)
 DROP POLICY IF EXISTS monthly_workout_summaries_owner_select ON public.monthly_workout_summaries;
 DROP POLICY IF EXISTS monthly_workout_summaries_owner_insert ON public.monthly_workout_summaries;
 DROP POLICY IF EXISTS monthly_workout_summaries_owner_update ON public.monthly_workout_summaries;
@@ -368,10 +436,9 @@ CREATE POLICY monthly_workout_summaries_trainer_select ON public.monthly_workout
 
 
 -- -----------------------------------------------------------------------------
--- 5. Harden Helper & Maintenance SECURITY DEFINER Functions (Blocker Fix)
+-- 5. Harden Helper & Maintenance SECURITY DEFINER Functions (Africa/Cairo DST-Safe)
 -- -----------------------------------------------------------------------------
 
--- Pin search_path on RLS helpers from 00001 and revoke anon/PUBLIC execute.
 ALTER FUNCTION public.get_user_role(UUID) SET search_path = pg_catalog, public;
 ALTER FUNCTION public.is_owner(UUID) SET search_path = pg_catalog, public;
 ALTER FUNCTION public.is_trainer_of(UUID, UUID) SET search_path = pg_catalog, public;
@@ -383,8 +450,7 @@ GRANT EXECUTE ON FUNCTION public.get_user_role(UUID) TO authenticated, service_r
 GRANT EXECUTE ON FUNCTION public.is_owner(UUID) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.is_trainer_of(UUID, UUID) TO authenticated, service_role;
 
--- Internal single-trainee monthly workout summary refresher (called by
--- finish_workout_session and generate_monthly_workout_summaries).
+-- Internal single-trainee monthly workout summary refresher (DST-safe in gym_timezone).
 CREATE OR REPLACE FUNCTION public.refresh_trainee_monthly_workout_summary(
   p_trainee_id UUID,
   p_year INTEGER,
@@ -396,8 +462,12 @@ SECURITY DEFINER
 SET search_path = pg_catalog, public
 AS $$
 DECLARE
-  v_start_date TIMESTAMPTZ := make_timestamptz(p_year, p_month, 1, 0, 0, 0, 'UTC');
-  v_end_date TIMESTAMPTZ := v_start_date + interval '1 month';
+  v_tz TEXT := public.gym_timezone();
+  -- Compute naive local 1st-of-month timestamps first, then localize with AT TIME ZONE
+  -- so April/October Africa/Cairo DST transitions never cause a 1-hour drift.
+  v_start_local TIMESTAMP := make_timestamp(p_year, p_month, 1, 0, 0, 0);
+  v_start_date TIMESTAMPTZ := v_start_local AT TIME ZONE v_tz;
+  v_end_date TIMESTAMPTZ := (v_start_local + interval '1 month') AT TIME ZONE v_tz;
   v_total_sessions INTEGER := 0;
   v_completed_ex INTEGER := 0;
   v_skipped_ex INTEGER := 0;
@@ -475,11 +545,10 @@ $$;
 REVOKE ALL ON FUNCTION public.refresh_trainee_monthly_workout_summary(UUID, INTEGER, INTEGER) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.refresh_trainee_monthly_workout_summary(UUID, INTEGER, INTEGER) TO service_role;
 
--- Replace generate_monthly_workout_summaries with pinned search_path,
--- service_role guard, and finalized-session filtering.
+-- Monthly workout summary batch generator (DST-safe in gym_timezone, service_role only).
 CREATE OR REPLACE FUNCTION public.generate_monthly_workout_summaries(
-  p_year INTEGER DEFAULT EXTRACT(YEAR FROM (now() AT TIME ZONE 'UTC'))::INTEGER,
-  p_month INTEGER DEFAULT EXTRACT(MONTH FROM (now() AT TIME ZONE 'UTC'))::INTEGER
+  p_year INTEGER DEFAULT EXTRACT(YEAR FROM (now() AT TIME ZONE public.gym_timezone()))::INTEGER,
+  p_month INTEGER DEFAULT EXTRACT(MONTH FROM (now() AT TIME ZONE public.gym_timezone()))::INTEGER
 )
 RETURNS INTEGER
 LANGUAGE plpgsql
@@ -488,8 +557,10 @@ SET search_path = pg_catalog, public
 AS $$
 DECLARE
   v_jwt_role TEXT := COALESCE(current_setting('request.jwt.claim.role', true), '');
-  v_start_date TIMESTAMPTZ := make_timestamptz(p_year, p_month, 1, 0, 0, 0, 'UTC');
-  v_end_date TIMESTAMPTZ := v_start_date + interval '1 month';
+  v_tz TEXT := public.gym_timezone();
+  v_start_local TIMESTAMP := make_timestamp(p_year, p_month, 1, 0, 0, 0);
+  v_start_date TIMESTAMPTZ := v_start_local AT TIME ZONE v_tz;
+  v_end_date TIMESTAMPTZ := (v_start_local + interval '1 month') AT TIME ZONE v_tz;
   v_count INTEGER := 0;
   r RECORD;
 BEGIN
@@ -513,12 +584,94 @@ BEGIN
 END;
 $$;
 
--- Replace cleanup_detailed_logs:
+-- Monthly nutrition summary batch generator aligned to gym_timezone + service_role guard.
+CREATE OR REPLACE FUNCTION public.generate_monthly_nutrition_summaries(
+  p_year INTEGER DEFAULT EXTRACT(YEAR FROM (now() AT TIME ZONE public.gym_timezone()))::INTEGER,
+  p_month INTEGER DEFAULT EXTRACT(MONTH FROM (now() AT TIME ZONE public.gym_timezone()))::INTEGER
+)
+RETURNS INTEGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+  v_jwt_role TEXT := COALESCE(current_setting('request.jwt.claim.role', true), '');
+  v_tz TEXT := public.gym_timezone();
+  v_start_local TIMESTAMP := make_timestamp(p_year, p_month, 1, 0, 0, 0);
+  v_end_local TIMESTAMP := v_start_local + interval '1 month';
+  v_start_date TIMESTAMPTZ := v_start_local AT TIME ZONE v_tz;
+  v_end_date TIMESTAMPTZ := v_end_local AT TIME ZONE v_tz;
+  v_days_in_month INTEGER := EXTRACT(DAY FROM (v_end_local - interval '1 day'))::INTEGER;
+  v_count INTEGER := 0;
+  v_days_with_meals INTEGER;
+  v_avg_calories NUMERIC(8,2);
+  v_avg_protein NUMERIC(8,2);
+  v_avg_carbs NUMERIC(8,2);
+  v_adherence NUMERIC(5,2);
+  r RECORD;
+BEGIN
+  IF v_jwt_role IN ('anon', 'authenticated') THEN
+    RAISE EXCEPTION 'Forbidden: maintenance function requires service_role'
+      USING ERRCODE = '42501';
+  END IF;
+
+  FOR r IN
+    SELECT DISTINCT trainee_id
+    FROM public.meal_logs
+    WHERE logged_at >= v_start_date AND logged_at < v_end_date
+  LOOP
+    SELECT COUNT(DISTINCT (logged_at AT TIME ZONE v_tz)::DATE)::INTEGER
+    INTO v_days_with_meals
+    FROM public.meal_logs
+    WHERE trainee_id = r.trainee_id
+      AND logged_at >= v_start_date AND logged_at < v_end_date;
+
+    SELECT
+      COALESCE(ROUND(SUM(calories) / NULLIF(v_days_with_meals, 0), 2), 0),
+      COALESCE(ROUND(SUM(protein) / NULLIF(v_days_with_meals, 0), 2), 0),
+      COALESCE(ROUND(SUM(carbs) / NULLIF(v_days_with_meals, 0), 2), 0)
+    INTO v_avg_calories, v_avg_protein, v_avg_carbs
+    FROM public.meal_logs
+    WHERE trainee_id = r.trainee_id
+      AND logged_at >= v_start_date AND logged_at < v_end_date;
+
+    IF v_days_in_month > 0 THEN
+      v_adherence := ROUND((v_days_with_meals::NUMERIC / v_days_in_month::NUMERIC) * 100, 2);
+    ELSE
+      v_adherence := 0;
+    END IF;
+
+    INSERT INTO public.monthly_nutrition_summaries (
+      trainee_id, month, year,
+      avg_daily_calories, avg_daily_protein, avg_daily_carbs,
+      days_with_meals, adherence_percentage, updated_at
+    ) VALUES (
+      r.trainee_id, p_month, p_year,
+      v_avg_calories, v_avg_protein, v_avg_carbs,
+      v_days_with_meals, v_adherence, now()
+    )
+    ON CONFLICT (trainee_id, month, year)
+    DO UPDATE SET
+      avg_daily_calories = EXCLUDED.avg_daily_calories,
+      avg_daily_protein = EXCLUDED.avg_daily_protein,
+      avg_daily_carbs = EXCLUDED.avg_daily_carbs,
+      days_with_meals = EXCLUDED.days_with_meals,
+      adherence_percentage = EXCLUDED.adherence_percentage,
+      updated_at = now();
+
+    v_count := v_count + 1;
+  END LOOP;
+
+  RETURN v_count;
+END;
+$$;
+
+-- 30-day detailed log pruner (DST-safe gym_timezone month boundary, service_role only):
 --   - Rejects anon/authenticated callers even if mis-granted.
---   - Never prunes workout_sessions belonging to the still-open current UTC month
+--   - Never prunes workout_sessions belonging to the still-open current Cairo month
 --     (so 31-day months never lose day-1 data before the month closes).
 --   - Never prunes currently in_progress sessions.
---   - Also prunes expired workout_mutation_requests (> 30 days).
+--   - Prunes workout_mutation_requests older than 30 days.
 CREATE OR REPLACE FUNCTION public.cleanup_detailed_logs()
 RETURNS TABLE(
   deleted_messages INTEGER,
@@ -531,8 +684,9 @@ SET search_path = pg_catalog, public
 AS $$
 DECLARE
   v_jwt_role TEXT := COALESCE(current_setting('request.jwt.claim.role', true), '');
+  v_tz TEXT := public.gym_timezone();
   v_cutoff TIMESTAMPTZ := now() - interval '30 days';
-  v_current_month_start TIMESTAMPTZ := date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC';
+  v_current_month_start TIMESTAMPTZ := date_trunc('month', now() AT TIME ZONE v_tz) AT TIME ZONE v_tz;
   v_msgs INTEGER := 0;
   v_meals INTEGER := 0;
   v_workouts INTEGER := 0;
@@ -552,6 +706,7 @@ BEGIN
   WITH deleted AS (
     DELETE FROM public.meal_logs
     WHERE logged_at < v_cutoff
+      AND logged_at < v_current_month_start
     RETURNING id
   )
   SELECT COUNT(*)::INTEGER INTO v_meals FROM deleted;
@@ -572,9 +727,8 @@ BEGIN
 END;
 $$;
 
--- Replace run_daily_maintenance:
---   - Rejects anon/authenticated callers.
---   - Refreshes BOTH prior month AND current month summaries BEFORE pruning!
+-- Master daily maintenance routine (DST-safe gym_timezone, service_role / pg_cron only):
+-- Refreshes BOTH prior Cairo month AND current Cairo month BEFORE pruning!
 CREATE OR REPLACE FUNCTION public.run_daily_maintenance()
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -583,8 +737,9 @@ SET search_path = pg_catalog, public
 AS $$
 DECLARE
   v_jwt_role TEXT := COALESCE(current_setting('request.jwt.claim.role', true), '');
-  v_now_utc TIMESTAMP := now() AT TIME ZONE 'UTC';
-  v_prev_month_ts TIMESTAMP := date_trunc('month', v_now_utc) - interval '1 month';
+  v_tz TEXT := public.gym_timezone();
+  v_now_local TIMESTAMP := now() AT TIME ZONE v_tz;
+  v_prev_month_local TIMESTAMP := date_trunc('month', v_now_local) - interval '1 month';
   v_expired_subs INTEGER;
   v_prev_workout_sums INTEGER;
   v_curr_workout_sums INTEGER;
@@ -601,22 +756,22 @@ BEGIN
 
   v_expired_subs := public.process_subscription_expirations();
 
-  -- Summarize prior calendar month AND current calendar month BEFORE pruning.
+  -- Summarize prior Cairo calendar month AND current Cairo calendar month BEFORE pruning.
   v_prev_workout_sums := public.generate_monthly_workout_summaries(
-    EXTRACT(YEAR FROM v_prev_month_ts)::INTEGER,
-    EXTRACT(MONTH FROM v_prev_month_ts)::INTEGER
+    EXTRACT(YEAR FROM v_prev_month_local)::INTEGER,
+    EXTRACT(MONTH FROM v_prev_month_local)::INTEGER
   );
   v_curr_workout_sums := public.generate_monthly_workout_summaries(
-    EXTRACT(YEAR FROM v_now_utc)::INTEGER,
-    EXTRACT(MONTH FROM v_now_utc)::INTEGER
+    EXTRACT(YEAR FROM v_now_local)::INTEGER,
+    EXTRACT(MONTH FROM v_now_local)::INTEGER
   );
   v_prev_nutrition_sums := public.generate_monthly_nutrition_summaries(
-    EXTRACT(YEAR FROM v_prev_month_ts)::INTEGER,
-    EXTRACT(MONTH FROM v_prev_month_ts)::INTEGER
+    EXTRACT(YEAR FROM v_prev_month_local)::INTEGER,
+    EXTRACT(MONTH FROM v_prev_month_local)::INTEGER
   );
   v_curr_nutrition_sums := public.generate_monthly_nutrition_summaries(
-    EXTRACT(YEAR FROM v_now_utc)::INTEGER,
-    EXTRACT(MONTH FROM v_now_utc)::INTEGER
+    EXTRACT(YEAR FROM v_now_local)::INTEGER,
+    EXTRACT(MONTH FROM v_now_local)::INTEGER
   );
 
   SELECT * INTO v_pruned_records FROM public.cleanup_detailed_logs();
@@ -625,6 +780,7 @@ BEGIN
 
   RETURN jsonb_build_object(
     'status', 'success',
+    'timezone', v_tz,
     'timestamp', now(),
     'expired_subscriptions', v_expired_subs,
     'workout_summaries_updated', v_prev_workout_sums + v_curr_workout_sums,
@@ -640,8 +796,8 @@ END;
 $$;
 
 -- Lock down ALL 00002 maintenance functions to service_role only and pin search_path.
+-- Note: cleanup_progress_photos() body from 00021 is preserved untouched.
 ALTER FUNCTION public.process_subscription_expirations() SET search_path = pg_catalog, public;
-ALTER FUNCTION public.generate_monthly_nutrition_summaries(INTEGER, INTEGER) SET search_path = pg_catalog, public;
 ALTER FUNCTION public.cleanup_progress_photos() SET search_path = pg_catalog, public;
 ALTER FUNCTION public.cleanup_year_end_summaries() SET search_path = pg_catalog, public;
 
@@ -666,7 +822,6 @@ GRANT EXECUTE ON FUNCTION public.run_daily_maintenance() TO service_role;
 -- 6. Trainee Workout Tracking RPCs (Idempotent, Validated, Concurrency-Safe)
 -- -----------------------------------------------------------------------------
 
--- Helper to serialize canonical session + exercise_logs + set_logs JSONB.
 CREATE OR REPLACE FUNCTION public._workout_session_payload(p_session_id UUID)
 RETURNS JSONB
 LANGUAGE sql
@@ -748,6 +903,7 @@ SET search_path = pg_catalog, public
 AS $$
 DECLARE
   v_caller UUID := auth.uid();
+  v_tz TEXT := public.gym_timezone();
   v_existing_session_id UUID;
   v_active_session RECORD;
   v_plan RECORD;
@@ -771,13 +927,11 @@ BEGIN
       USING ERRCODE = '22023';
   END IF;
 
-  -- Reject absurd timestamps (> 7 days in the past or > 15 minutes in the future).
   IF v_effective_started_at < v_now - interval '7 days'
      OR v_effective_started_at > v_now + interval '15 minutes' THEN
     v_effective_started_at := v_now;
   END IF;
 
-  -- Serialize concurrent starts for this trainee.
   PERFORM pg_advisory_xact_lock(hashtext('workout_session:' || v_caller::text));
 
   -- 1. Idempotent replay by request_id or session_id owned by caller.
@@ -830,7 +984,7 @@ BEGIN
     RAISE EXCEPTION 'Workout day does not belong to the selected plan' USING ERRCODE = '22023';
   END IF;
 
-  -- 3. Check for an existing in_progress session.
+  -- 3. Check for an existing in_progress session using Africa/Cairo calendar date.
   SELECT ws.id, ws.started_at
   INTO v_active_session
   FROM public.workout_sessions ws
@@ -839,29 +993,37 @@ BEGIN
   LIMIT 1;
 
   IF FOUND THEN
-    IF p_abandon_stale AND (v_active_session.started_at AT TIME ZONE 'UTC')::DATE < (v_effective_started_at AT TIME ZONE 'UTC')::DATE THEN
-      -- Auto-abandon stale previous-day session cleanly.
+    IF p_abandon_stale
+       AND (v_active_session.started_at AT TIME ZONE v_tz)::DATE
+           < (v_effective_started_at AT TIME ZONE v_tz)::DATE THEN
       UPDATE public.workout_exercise_logs wel
       SET
         status = CASE
-          WHEN (SELECT COUNT(*) FROM public.workout_set_logs wsl WHERE wsl.exercise_log_id = wel.id AND wsl.is_completed = true) >= wel.prescribed_sets
-               AND wel.prescribed_sets > 0 THEN 'completed'::public.exercise_status
-          WHEN (SELECT COUNT(*) FROM public.workout_set_logs wsl WHERE wsl.exercise_log_id = wel.id AND wsl.is_completed = true) = 0
-               THEN 'skipped'::public.exercise_status
+          WHEN stats.done_sets >= wel.prescribed_sets AND wel.prescribed_sets > 0
+            THEN 'completed'::public.exercise_status
+          WHEN stats.done_sets = 0
+            THEN 'skipped'::public.exercise_status
           ELSE 'incomplete'::public.exercise_status
         END,
         skip_reason = CASE
-          WHEN (SELECT COUNT(*) FROM public.workout_set_logs wsl WHERE wsl.exercise_log_id = wel.id AND wsl.is_completed = true) = 0
-               THEN COALESCE(wel.skip_reason, 'Session abandoned on next day')
+          WHEN stats.done_sets = 0 THEN COALESCE(wel.skip_reason, 'Session abandoned on next day')
           ELSE wel.skip_reason
         END,
         incomplete_reason = CASE
-          WHEN (SELECT COUNT(*) FROM public.workout_set_logs wsl WHERE wsl.exercise_log_id = wel.id AND wsl.is_completed = true) > 0
-               AND (SELECT COUNT(*) FROM public.workout_set_logs wsl WHERE wsl.exercise_log_id = wel.id AND wsl.is_completed = true) < wel.prescribed_sets
-               THEN COALESCE(wel.incomplete_reason, 'Session abandoned on next day')
+          WHEN stats.done_sets > 0 AND (wel.prescribed_sets = 0 OR stats.done_sets < wel.prescribed_sets)
+            THEN COALESCE(wel.incomplete_reason, format('Completed %s of %s sets', stats.done_sets, wel.prescribed_sets))
           ELSE NULL
         END
-      WHERE wel.session_id = v_active_session.id;
+      FROM (
+        SELECT
+          wel_inner.id AS exercise_log_id,
+          COALESCE(COUNT(wsl.id) FILTER (WHERE wsl.is_completed = true), 0)::INTEGER AS done_sets
+        FROM public.workout_exercise_logs wel_inner
+        LEFT JOIN public.workout_set_logs wsl ON wsl.exercise_log_id = wel_inner.id
+        WHERE wel_inner.session_id = v_active_session.id
+        GROUP BY wel_inner.id
+      ) stats
+      WHERE wel.id = stats.exercise_log_id;
 
       UPDATE public.workout_sessions
       SET status = 'abandoned', completed_at = NULL, ended_at = v_now
@@ -869,8 +1031,8 @@ BEGIN
 
       PERFORM public.refresh_trainee_monthly_workout_summary(
         v_caller,
-        EXTRACT(YEAR FROM (v_active_session.started_at AT TIME ZONE 'UTC'))::INTEGER,
-        EXTRACT(MONTH FROM (v_active_session.started_at AT TIME ZONE 'UTC'))::INTEGER
+        EXTRACT(YEAR FROM (v_active_session.started_at AT TIME ZONE v_tz))::INTEGER,
+        EXTRACT(MONTH FROM (v_active_session.started_at AT TIME ZONE v_tz))::INTEGER
       );
     ELSE
       RETURN jsonb_build_object(
@@ -933,7 +1095,7 @@ $$;
 REVOKE ALL ON FUNCTION public.start_workout_session(UUID, UUID, UUID, UUID, TIMESTAMPTZ, BOOLEAN) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.start_workout_session(UUID, UUID, UUID, UUID, TIMESTAMPTZ, BOOLEAN) TO authenticated;
 
--- RPC 2: Log or undo a set (idempotent on p_request_id and (exercise_log_id, set_number)).
+-- RPC 2: Log or undo a set while session is in_progress (Option B: supports target-rep default + optional reps/weight edits).
 CREATE OR REPLACE FUNCTION public.log_workout_set(
   p_request_id UUID,
   p_set_log_id UUID,
@@ -997,7 +1159,7 @@ BEGIN
     );
   END IF;
 
-  -- 2. Verify session ownership & active lifecycle state.
+  -- 2. Verify session ownership & active lifecycle state (blocks post-finish Undo/edits).
   SELECT ws.id, ws.trainee_id, ws.status
   INTO v_session
   FROM public.workout_sessions ws
@@ -1092,7 +1254,7 @@ $$;
 REVOKE ALL ON FUNCTION public.log_workout_set(UUID, UUID, UUID, INTEGER, BOOLEAN, UUID, INTEGER, INTEGER, NUMERIC) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.log_workout_set(UUID, UUID, UUID, INTEGER, BOOLEAN, UUID, INTEGER, INTEGER, NUMERIC) TO authenticated;
 
--- RPC 3: Finish (complete or abandon) a workout session and refresh monthly summary.
+-- RPC 3: Finish (complete or abandon) a workout session and refresh Africa/Cairo monthly summary.
 CREATE OR REPLACE FUNCTION public.finish_workout_session(
   p_request_id UUID,
   p_session_id UUID,
@@ -1106,6 +1268,7 @@ SET search_path = pg_catalog, public
 AS $$
 DECLARE
   v_caller UUID := auth.uid();
+  v_tz TEXT := public.gym_timezone();
   v_session RECORD;
   v_target_status public.workout_session_status;
   v_effective_ended_at TIMESTAMPTZ := COALESCE(p_ended_at, now());
@@ -1205,11 +1368,11 @@ BEGIN
   VALUES (p_request_id, v_caller, p_session_id, 'finish')
   ON CONFLICT (request_id) DO NOTHING;
 
-  -- Refresh trainee's monthly summary immediately so Web Performance updates live.
+  -- Refresh trainee's Africa/Cairo monthly summary immediately so Web Performance updates live.
   PERFORM public.refresh_trainee_monthly_workout_summary(
     v_caller,
-    EXTRACT(YEAR FROM (v_session.started_at AT TIME ZONE 'UTC'))::INTEGER,
-    EXTRACT(MONTH FROM (v_session.started_at AT TIME ZONE 'UTC'))::INTEGER
+    EXTRACT(YEAR FROM (v_session.started_at AT TIME ZONE v_tz))::INTEGER,
+    EXTRACT(MONTH FROM (v_session.started_at AT TIME ZONE v_tz))::INTEGER
   );
 
   RETURN jsonb_build_object(
