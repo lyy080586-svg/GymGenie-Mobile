@@ -590,5 +590,21 @@
   "The request timed out. Please try again.": "انتهت مهلة الطلب. يرجى المحاولة مرة أخرى.",
   "A server error occurred. Please try again later.": "حدث خطأ في الخادم. يرجى المحاولة لاحقًا.",
   "No internet connection. Please check your network.": "تعذر الاتصال بالإنترنت. تحقق من اتصالك وحاول مرة أخرى.",
-  "Failed to complete mandatory password change. Please try again.": "تعذر إكمال تغيير كلمة المرور الإلزامي. يرجى المحاولة مرة أخرى."
+  "Failed to complete mandatory password change. Please try again.": "تعذر إكمال تغيير كلمة المرور الإلزامي. يرجى المحاولة مرة أخرى.",
+  "Reps: {count}": "التكرارات: {count}",
+  "Weight: {weight} kg": "الوزن: {weight} كجم",
+  "Add weight": "إضافة وزن",
+  "Edit set details": "تعديل تفاصيل المجموعة",
+  "Optional": "اختياري",
+  "Apply": "تطبيق",
+  "Clear weight": "مسح الوزن",
+  "Save workout": "حفظ التمرين",
+  "Saving workout...": "جارٍ حفظ التمرين...",
+  "Review your workout before saving. You can still undo the last set.": "راجع تمرينك قبل الحفظ. لا يزال بإمكانك التراجع عن آخر مجموعة.",
+  "Workout saved to your history.": "تم حفظ التمرين في سجلك.",
+  "Saved on this device. It will sync automatically when you are back online.": "تم الحفظ على هذا الجهاز. ستتم المزامنة تلقائيًا عند عودة الاتصال.",
+  "Could not sync workout. Please try again.": "تعذرت مزامنة التمرين. يرجى المحاولة مرة أخرى.",
+  "Retry sync": "إعادة محاولة المزامنة",
+  "Enter a value between 0 and 500.": "أدخل قيمة بين 0 و500.",
+  "Enter a value between 0 and 1500.": "أدخل قيمة بين 0 و1500."
 }

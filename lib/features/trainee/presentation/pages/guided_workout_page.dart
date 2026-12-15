@@ -78,7 +78,8 @@ class _GuidedWorkoutPageState extends ConsumerState<GuidedWorkoutPage>
     if (view.status != GuidedWorkoutViewStatus.ready ||
         workout == null ||
         workout.phase == GuidedPhase.summary) {
-      if (workout?.phase == GuidedPhase.summary) {
+      if (workout?.phase == GuidedPhase.summary &&
+          (!view.persistenceEnabled || workout!.isFinalized)) {
         await ref
             .read(guidedWorkoutControllerProvider(_launchKey).notifier)
             .finish();
@@ -351,7 +352,14 @@ class _GuidedWorkoutPageState extends ConsumerState<GuidedWorkoutPage>
       case GuidedWorkoutViewStatus.ready:
         final workout = view.workout!;
         return switch (workout.phase) {
-          GuidedPhase.performing => GuidedSetView(workout: workout),
+          GuidedPhase.performing => GuidedSetView(
+              workout: workout,
+              showOptionBInputs: view.persistenceEnabled,
+              draftReps: view.draftReps,
+              draftWeightKg: view.draftWeightKg,
+              onRepsChanged: controller.setDraftReps,
+              onWeightChanged: controller.setDraftWeight,
+            ),
           GuidedPhase.resting => GuidedRestView(
               workout: workout,
               remaining: GuidedWorkoutEngine.restRemaining(
@@ -361,6 +369,10 @@ class _GuidedWorkoutPageState extends ConsumerState<GuidedWorkoutPage>
             ),
           GuidedPhase.summary => GuidedSummaryView(
               workout: workout,
+              persistenceEnabled: view.persistenceEnabled,
+              syncSnapshot: view.syncSnapshot,
+              onSaveWorkout: controller.saveAndFinish,
+              onRetrySync: controller.retrySync,
               onDone: () async {
                 await controller.finish();
                 if (context.mounted) Navigator.of(context).pop();

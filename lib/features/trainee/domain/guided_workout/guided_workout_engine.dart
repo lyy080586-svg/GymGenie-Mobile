@@ -24,6 +24,7 @@ class GuidedWorkoutEngine {
     WorkoutPlanSelection selection, {
     required DateTime nowUtc,
     required DateTime nowLocal,
+    String? sessionId,
   }) {
     if (selection.planId.trim().isEmpty || selection.dayId.trim().isEmpty) {
       return null;
@@ -46,6 +47,7 @@ class GuidedWorkoutEngine {
       completedSets: List<int>.filled(exercises.length, 0),
       currentExercise: firstRunnable,
       phase: GuidedPhase.performing,
+      sessionId: sessionId,
     );
   }
 
@@ -78,9 +80,14 @@ class GuidedWorkoutEngine {
   /// rest when all sets are done, or to [GuidedPhase.resting] otherwise.
   static GuidedWorkoutState completeSet(
     GuidedWorkoutState state,
-    DateTime nowUtc,
-  ) {
-    if (state.phase != GuidedPhase.performing) return state;
+    DateTime nowUtc, {
+    int? actualReps,
+    double? weightKg,
+    String? setLogId,
+  }) {
+    if (state.phase != GuidedPhase.performing || state.isFinalized) {
+      return state;
+    }
     final idx = state.currentExercise;
     if (idx < 0 || idx >= state.exercises.length) return state;
     final exercise = state.exercises[idx];
@@ -90,12 +97,16 @@ class GuidedWorkoutEngine {
     final updatedCounts = List<int>.from(state.completedSets);
     updatedCounts[idx] = updatedCounts[idx] + 1;
 
+    final effectiveReps = actualReps ?? exercise.targetReps;
     final updatedLog = [
       ...state.log,
       CompletedSetRef(
         exerciseIndex: idx,
         setNumber: updatedCounts[idx],
         completedAtUtc: utc,
+        actualReps: effectiveReps,
+        weightKg: weightKg,
+        setLogId: setLogId,
       ),
     ];
 
@@ -193,9 +204,13 @@ class GuidedWorkoutEngine {
     );
   }
 
-  /// Undoes the most recently completed set from any phase (including summary).
+  /// Undoes the most recently completed set from any non-finalized phase
+  /// (including the pre-save summary review).
+  ///
+  /// Once [GuidedWorkoutState.isFinalized] is true, the saved session is
+  /// immutable and Undo is a no-op.
   static GuidedWorkoutState undoLastSet(GuidedWorkoutState state) {
-    if (state.log.isEmpty) return state;
+    if (state.log.isEmpty || state.isFinalized) return state;
     final last = state.log.last;
     final updatedLog = state.log.sublist(0, state.log.length - 1);
     final updatedCounts = List<int>.from(state.completedSets);
@@ -216,7 +231,7 @@ class GuidedWorkoutEngine {
 
   /// Jumps directly to another runnable, unfinished exercise.
   static GuidedWorkoutState jumpTo(GuidedWorkoutState state, int index) {
-    if (state.phase == GuidedPhase.summary) return state;
+    if (state.phase == GuidedPhase.summary || state.isFinalized) return state;
     if (index < 0 || index >= state.exercises.length) return state;
     if (!state.exercises[index].isRunnable || state.isExerciseDone(index)) {
       return state;
@@ -232,13 +247,30 @@ class GuidedWorkoutEngine {
   /// Ends the workout immediately and transitions to the summary screen.
   static GuidedWorkoutState endWorkout(
     GuidedWorkoutState state,
-    DateTime nowUtc,
-  ) {
+    DateTime nowUtc, {
+    bool finalize = false,
+  }) {
     if (state.phase == GuidedPhase.summary) return state;
     return state.copyWith(
       phase: GuidedPhase.summary,
       endedEarly: !state.allDone,
       endedAtUtc: nowUtc.toUtc(),
+      clearRestDeadline: true,
+      restTotalSeconds: 0,
+      isFinalized: finalize ? true : state.isFinalized,
+    );
+  }
+
+  /// Locks the workout in a finalized summary state (after saving to backend).
+  static GuidedWorkoutState finalize(
+    GuidedWorkoutState state,
+    DateTime nowUtc,
+  ) {
+    if (state.isFinalized) return state;
+    return state.copyWith(
+      phase: GuidedPhase.summary,
+      isFinalized: true,
+      endedAtUtc: state.endedAtUtc ?? nowUtc.toUtc(),
       clearRestDeadline: true,
       restTotalSeconds: 0,
     );

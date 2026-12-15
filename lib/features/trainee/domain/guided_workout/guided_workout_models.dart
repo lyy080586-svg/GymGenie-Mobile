@@ -112,22 +112,31 @@ class GuidedExercise {
   }
 }
 
-/// Record of a completed set for undo ordering and summary statistics.
+/// Record of a completed set for undo ordering, summary statistics, and sync.
 class CompletedSetRef {
   const CompletedSetRef({
     required this.exerciseIndex,
     required this.setNumber,
     required this.completedAtUtc,
+    this.actualReps,
+    this.weightKg,
+    this.setLogId,
   });
 
   final int exerciseIndex;
   final int setNumber;
   final DateTime completedAtUtc;
+  final int? actualReps;
+  final double? weightKg;
+  final String? setLogId;
 
   Map<String, dynamic> toJson() => {
         'exerciseIndex': exerciseIndex,
         'setNumber': setNumber,
         'completedAtUtc': completedAtUtc.toUtc().toIso8601String(),
+        if (actualReps != null) 'actualReps': actualReps,
+        if (weightKg != null) 'weightKg': weightKg,
+        if (setLogId != null) 'setLogId': setLogId,
       };
 
   factory CompletedSetRef.fromJson(Map<String, dynamic> json) {
@@ -147,6 +156,9 @@ class CompletedSetRef {
       exerciseIndex: exerciseIndex,
       setNumber: setNumber,
       completedAtUtc: completedAt.toUtc(),
+      actualReps: (json['actualReps'] as num?)?.toInt(),
+      weightKg: (json['weightKg'] as num?)?.toDouble(),
+      setLogId: json['setLogId'] as String?,
     );
   }
 }
@@ -169,6 +181,8 @@ class GuidedWorkoutState {
     this.log = const [],
     this.endedEarly = false,
     this.endedAtUtc,
+    this.sessionId,
+    this.isFinalized = false,
   });
 
   final String planId;
@@ -194,6 +208,13 @@ class GuidedWorkoutState {
   final List<CompletedSetRef> log;
   final bool endedEarly;
   final DateTime? endedAtUtc;
+
+  /// Client-generated UUIDv4 session ID used when backend persistence is active.
+  final String? sessionId;
+
+  /// True once the trainee has finalized/saved the session (`finish_workout_session`).
+  /// Once finalized, Undo and further set edits are permanently locked out.
+  final bool isFinalized;
 
   /// Indices of exercises that have at least 1 prescribed set.
   List<int> get runnableIndices => [
@@ -239,7 +260,7 @@ class GuidedWorkoutState {
     return (completedSets[currentExercise] + 1).clamp(1, ex.sets);
   }
 
-  bool get canUndo => log.isNotEmpty;
+  bool get canUndo => log.isNotEmpty && !isFinalized;
 
   GuidedWorkoutState copyWith({
     List<int>? completedSets,
@@ -252,6 +273,8 @@ class GuidedWorkoutState {
     bool? endedEarly,
     DateTime? endedAtUtc,
     bool clearEndedAt = false,
+    String? sessionId,
+    bool? isFinalized,
   }) {
     return GuidedWorkoutState(
       planId: planId,
@@ -270,6 +293,8 @@ class GuidedWorkoutState {
       log: log ?? this.log,
       endedEarly: endedEarly ?? this.endedEarly,
       endedAtUtc: clearEndedAt ? null : (endedAtUtc ?? this.endedAtUtc),
+      sessionId: sessionId ?? this.sessionId,
+      isFinalized: isFinalized ?? this.isFinalized,
     );
   }
 
@@ -290,6 +315,8 @@ class GuidedWorkoutState {
         'log': log.map((entry) => entry.toJson()).toList(growable: false),
         'endedEarly': endedEarly,
         'endedAtUtc': endedAtUtc?.toUtc().toIso8601String(),
+        if (sessionId != null) 'sessionId': sessionId,
+        'isFinalized': isFinalized,
       };
 
   String encode() => jsonEncode(toJson());
@@ -391,6 +418,8 @@ class GuidedWorkoutState {
       log: log,
       endedEarly: json['endedEarly'] == true,
       endedAtUtc: endedAt,
+      sessionId: json['sessionId'] as String?,
+      isFinalized: json['isFinalized'] == true,
     );
   }
 }

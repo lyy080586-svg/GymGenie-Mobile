@@ -4,17 +4,23 @@ import 'package:flutter/material.dart';
 
 import 'package:gym_genie/core/design_system/design_system.dart';
 import 'package:gym_genie/core/theme/app_theme.dart';
+import 'package:gym_genie/features/trainee/data/workout_sync_outbox.dart';
 import 'package:gym_genie/features/trainee/domain/guided_workout/guided_workout_models.dart';
 import 'package:gym_genie/l10n/app_localizations.dart';
 
 /// Post-workout summary screen showing completed counts, duration, an honest
-/// local-only notice, and actions to finish, undo, or view unavailable history.
+/// local-only or sync-status notice, and actions to save/finish, undo (only
+/// before final save), retry sync, or open workout history.
 class GuidedSummaryView extends StatelessWidget {
   const GuidedSummaryView({
     required this.workout,
     required this.onDone,
     required this.onUndo,
     required this.onOpenHistory,
+    this.persistenceEnabled = false,
+    this.syncSnapshot = const WorkoutSyncSnapshot(),
+    this.onSaveWorkout,
+    this.onRetrySync,
     super.key,
   });
 
@@ -22,6 +28,10 @@ class GuidedSummaryView extends StatelessWidget {
   final VoidCallback onDone;
   final VoidCallback onUndo;
   final VoidCallback onOpenHistory;
+  final bool persistenceEnabled;
+  final WorkoutSyncSnapshot syncSnapshot;
+  final VoidCallback? onSaveWorkout;
+  final VoidCallback? onRetrySync;
 
   @override
   Widget build(BuildContext context) {
@@ -37,6 +47,8 @@ class GuidedSummaryView extends StatelessWidget {
       tokens,
       workout.endedEarly ? GgStatusTone.info : GgStatusTone.success,
     );
+
+    final showPreSave = persistenceEnabled && !workout.isFinalized;
 
     return SingleChildScrollView(
       padding: EdgeInsetsDirectional.fromSTEB(
@@ -143,47 +155,41 @@ class GuidedSummaryView extends StatelessWidget {
               },
             ),
             SizedBox(height: tokens.spacingMd),
-            Container(
-              key: const ValueKey('guided-summary-not-saved-banner'),
-              padding: EdgeInsetsDirectional.all(tokens.spacingMd),
-              decoration: BoxDecoration(
-                color: tokens.warningContainer,
-                borderRadius: BorderRadius.circular(tokens.radiusLg),
-                border: Border.all(
-                  color: tokens.warning.withValues(alpha: 0.35),
-                ),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    Icons.info_outline_rounded,
-                    color: tokens.onWarningContainer,
-                    size: 20,
-                  ),
-                  SizedBox(width: tokens.spacingSm),
-                  Expanded(
-                    child: Text(
-                      l10n.text(
-                        'This workout is not saved to your history yet. Workout tracking will be enabled once the server is ready.',
-                      ),
-                      style: textTheme.bodyMedium?.copyWith(
-                        color: tokens.onWarningContainer,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+            _buildStatusBanner(context),
             SizedBox(height: tokens.spacingLg),
-            GgButton(
-              key: const ValueKey('guided-summary-done-button'),
-              label: l10n.text('Done'),
-              minHeight: 56,
-              expand: true,
-              onPressed: onDone,
-            ),
+            if (showPreSave)
+              GgButton(
+                key: const ValueKey('guided-summary-save-button'),
+                label: l10n.text('Save workout'),
+                icon: Icons.check_circle_outline_rounded,
+                minHeight: 56,
+                expand: true,
+                onPressed: onSaveWorkout,
+              )
+            else
+              GgButton(
+                key: const ValueKey('guided-summary-done-button'),
+                label: l10n.text('Done'),
+                minHeight: 56,
+                expand: true,
+                onPressed: onDone,
+              ),
+            if (persistenceEnabled &&
+                workout.isFinalized &&
+                !syncSnapshot.isSyncing &&
+                (syncSnapshot.hasPermanentFailure || syncSnapshot.hasPending) &&
+                onRetrySync != null) ...[
+              SizedBox(height: tokens.spacingSm),
+              GgButton(
+                key: const ValueKey('guided-summary-retry-sync-button'),
+                label: l10n.text('Retry sync'),
+                icon: Icons.sync_rounded,
+                variant: GgButtonVariant.outlined,
+                minHeight: 56,
+                expand: true,
+                onPressed: onRetrySync,
+              ),
+            ],
             if (workout.canUndo) ...[
               SizedBox(height: tokens.spacingSm),
               GgButton(
@@ -208,6 +214,138 @@ class GuidedSummaryView extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildStatusBanner(BuildContext context) {
+    final tokens = context.tokens;
+    final textTheme = Theme.of(context).textTheme;
+    final l10n = context.l10n;
+
+    if (!persistenceEnabled) {
+      return _BannerBox(
+        bannerKey: const ValueKey('guided-summary-not-saved-banner'),
+        background: tokens.warningContainer,
+        border: tokens.warning.withValues(alpha: 0.35),
+        foreground: tokens.onWarningContainer,
+        icon: Icons.info_outline_rounded,
+        message: l10n.text(
+          'This workout is not saved to your history yet. Workout tracking will be enabled once the server is ready.',
+        ),
+        textStyle: textTheme.bodyMedium,
+      );
+    }
+
+    if (!workout.isFinalized) {
+      return _BannerBox(
+        bannerKey: const ValueKey('guided-summary-presave-banner'),
+        background: tokens.infoContainer,
+        border: tokens.info.withValues(alpha: 0.35),
+        foreground: tokens.onInfoContainer,
+        icon: Icons.rate_review_outlined,
+        message: l10n.text(
+          'Review your workout before saving. You can still undo the last set.',
+        ),
+        textStyle: textTheme.bodyMedium,
+      );
+    }
+
+    if (syncSnapshot.isSyncing) {
+      return _BannerBox(
+        bannerKey: const ValueKey('guided-summary-syncing-banner'),
+        background: tokens.infoContainer,
+        border: tokens.info.withValues(alpha: 0.35),
+        foreground: tokens.onInfoContainer,
+        icon: Icons.sync_rounded,
+        message: l10n.text('Saving workout...'),
+        textStyle: textTheme.bodyMedium,
+      );
+    }
+
+    if (syncSnapshot.hasPermanentFailure) {
+      return _BannerBox(
+        bannerKey: const ValueKey('guided-summary-error-banner'),
+        background: tokens.errorContainer,
+        border: tokens.error.withValues(alpha: 0.35),
+        foreground: tokens.onErrorContainer,
+        icon: Icons.error_outline_rounded,
+        message: l10n.text('Could not sync workout. Please try again.'),
+        textStyle: textTheme.bodyMedium,
+      );
+    }
+
+    if (syncSnapshot.hasPending) {
+      return _BannerBox(
+        bannerKey: const ValueKey('guided-summary-offline-banner'),
+        background: tokens.warningContainer,
+        border: tokens.warning.withValues(alpha: 0.35),
+        foreground: tokens.onWarningContainer,
+        icon: Icons.cloud_off_rounded,
+        message: l10n.text(
+          'Saved on this device. It will sync automatically when you are back online.',
+        ),
+        textStyle: textTheme.bodyMedium,
+      );
+    }
+
+    return _BannerBox(
+      bannerKey: const ValueKey('guided-summary-saved-banner'),
+      background: tokens.successContainer,
+      border: tokens.success.withValues(alpha: 0.35),
+      foreground: tokens.onSuccessContainer,
+      icon: Icons.cloud_done_outlined,
+      message: l10n.text('Workout saved to your history.'),
+      textStyle: textTheme.bodyMedium,
+    );
+  }
+}
+
+class _BannerBox extends StatelessWidget {
+  const _BannerBox({
+    required this.bannerKey,
+    required this.background,
+    required this.border,
+    required this.foreground,
+    required this.icon,
+    required this.message,
+    required this.textStyle,
+  });
+
+  final Key bannerKey;
+  final Color background;
+  final Color border;
+  final Color foreground;
+  final IconData icon;
+  final String message;
+  final TextStyle? textStyle;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    return Container(
+      key: bannerKey,
+      padding: EdgeInsetsDirectional.all(tokens.spacingMd),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(tokens.radiusLg),
+        border: Border.all(color: border),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: foreground, size: 20),
+          SizedBox(width: tokens.spacingSm),
+          Expanded(
+            child: Text(
+              message,
+              style: textStyle?.copyWith(
+                color: foreground,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -586,5 +586,21 @@
   "The request timed out. Please try again.": "The request timed out. Please try again.",
   "A server error occurred. Please try again later.": "A server error occurred. Please try again later.",
   "No internet connection. Please check your network.": "No internet connection. Please check your network.",
-  "Failed to complete mandatory password change. Please try again.": "Failed to complete mandatory password change. Please try again."
+  "Failed to complete mandatory password change. Please try again.": "Failed to complete mandatory password change. Please try again.",
+  "Reps: {count}": "Reps: {count}",
+  "Weight: {weight} kg": "Weight: {weight} kg",
+  "Add weight": "Add weight",
+  "Edit set details": "Edit set details",
+  "Optional": "Optional",
+  "Apply": "Apply",
+  "Clear weight": "Clear weight",
+  "Save workout": "Save workout",
+  "Saving workout...": "Saving workout...",
+  "Review your workout before saving. You can still undo the last set.": "Review your workout before saving. You can still undo the last set.",
+  "Workout saved to your history.": "Workout saved to your history.",
+  "Saved on this device. It will sync automatically when you are back online.": "Saved on this device. It will sync automatically when you are back online.",
+  "Could not sync workout. Please try again.": "Could not sync workout. Please try again.",
+  "Retry sync": "Retry sync",
+  "Enter a value between 0 and 500.": "Enter a value between 0 and 500.",
+  "Enter a value between 0 and 1500.": "Enter a value between 0 and 1500."
 }

@@ -16,10 +16,20 @@ import 'package:gym_genie/l10n/app_localizations.dart';
 class GuidedSetView extends StatefulWidget {
   const GuidedSetView({
     required this.workout,
+    this.showOptionBInputs = false,
+    this.draftReps,
+    this.draftWeightKg,
+    this.onRepsChanged,
+    this.onWeightChanged,
     super.key,
   });
 
   final GuidedWorkoutState workout;
+  final bool showOptionBInputs;
+  final int? draftReps;
+  final double? draftWeightKg;
+  final ValueChanged<int?>? onRepsChanged;
+  final ValueChanged<double?>? onWeightChanged;
 
   @override
   State<GuidedSetView> createState() => _GuidedSetViewState();
@@ -33,6 +43,58 @@ class _GuidedSetViewState extends State<GuidedSetView> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.workout.currentExercise != widget.workout.currentExercise) {
       _descriptionExpanded = false;
+    }
+  }
+
+  String _formatWeight(double kg) {
+    if (kg == kg.roundToDouble()) return kg.toInt().toString();
+    final s = kg.toStringAsFixed(2);
+    return s.endsWith('0') ? s.substring(0, s.length - 1) : s;
+  }
+
+  String _normalizeDigits(String input) {
+    const arabicIndic = '٠١٢٣٤٥٦٧٨٩';
+    const easternArabic = '۰۱۲۳۴۵۶۷۸۹';
+    final buf = StringBuffer();
+    for (var i = 0; i < input.length; i++) {
+      final ch = input[i];
+      final aIdx = arabicIndic.indexOf(ch);
+      if (aIdx >= 0) {
+        buf.write(aIdx);
+      } else {
+        final eIdx = easternArabic.indexOf(ch);
+        if (eIdx >= 0) {
+          buf.write(eIdx);
+        } else if (ch == '٫' || ch == ',') {
+          buf.write('.');
+        } else {
+          buf.write(ch);
+        }
+      }
+    }
+    return buf.toString().trim();
+  }
+
+  Future<void> _openOptionBEditor(GuidedExercise exercise) async {
+    final l10n = context.l10n;
+    final initialReps = widget.draftReps ?? exercise.targetReps;
+    final result = await GgBottomSheet.show<({int? reps, double? weightKg})>(
+      context: context,
+      title: l10n.text('Edit set details'),
+      subtitle: exercise.name.isEmpty ? null : exercise.name,
+      child: _OptionBEditorForm(
+        initialReps: initialReps,
+        targetReps: exercise.targetReps,
+        initialWeightText: widget.draftWeightKg != null
+            ? _formatWeight(widget.draftWeightKg!)
+            : '',
+        normalizeDigits: _normalizeDigits,
+      ),
+    );
+
+    if (result != null && mounted) {
+      widget.onRepsChanged?.call(result.reps);
+      widget.onWeightChanged?.call(result.weightKg);
     }
   }
 
@@ -56,6 +118,7 @@ class _GuidedSetViewState extends State<GuidedSetView> {
     final exerciseName = exercise.name.isEmpty
         ? l10n.text('Exercise unavailable')
         : exercise.name;
+    final effectiveReps = widget.draftReps ?? exercise.targetReps;
 
     return SingleChildScrollView(
       padding: EdgeInsetsDirectional.fromSTEB(
@@ -143,6 +206,43 @@ class _GuidedSetViewState extends State<GuidedSetView> {
                 ],
               ),
             ),
+            if (widget.showOptionBInputs) ...[
+              SizedBox(height: tokens.spacingSm),
+              Wrap(
+                spacing: tokens.spacingSm,
+                runSpacing: tokens.spacingSm,
+                children: [
+                  GgButton(
+                    key: const ValueKey('guided-edit-reps-button'),
+                    label: effectiveReps != null
+                        ? l10n.text(
+                            'Reps: {count}',
+                            values: {'count': effectiveReps},
+                          )
+                        : l10n.text('Actual reps'),
+                    icon: Icons.edit_outlined,
+                    variant: GgButtonVariant.outlined,
+                    minHeight: 48,
+                    onPressed: () => _openOptionBEditor(exercise),
+                  ),
+                  GgButton(
+                    key: const ValueKey('guided-edit-weight-button'),
+                    label: widget.draftWeightKg != null
+                        ? l10n.text(
+                            'Weight: {weight} kg',
+                            values: {
+                              'weight': _formatWeight(widget.draftWeightKg!),
+                            },
+                          )
+                        : l10n.text('Add weight'),
+                    icon: Icons.fitness_center_outlined,
+                    variant: GgButtonVariant.outlined,
+                    minHeight: 48,
+                    onPressed: () => _openOptionBEditor(exercise),
+                  ),
+                ],
+              ),
+            ],
             if (exercise.notes?.isNotEmpty == true) ...[
               SizedBox(height: tokens.spacingMd),
               GgCard(
@@ -262,6 +362,140 @@ class GuidedSetBottomBar extends StatelessWidget {
           expand: true,
           onPressed: canUndo ? onUndo : null,
         ),
+      ],
+    );
+  }
+}
+
+class _OptionBEditorForm extends StatefulWidget {
+  const _OptionBEditorForm({
+    required this.initialReps,
+    required this.targetReps,
+    required this.initialWeightText,
+    required this.normalizeDigits,
+  });
+
+  final int? initialReps;
+  final int? targetReps;
+  final String initialWeightText;
+  final String Function(String) normalizeDigits;
+
+  @override
+  State<_OptionBEditorForm> createState() => _OptionBEditorFormState();
+}
+
+class _OptionBEditorFormState extends State<_OptionBEditorForm> {
+  late final TextEditingController _repsController;
+  late final TextEditingController _weightController;
+  String? _repsError;
+  String? _weightError;
+
+  @override
+  void initState() {
+    super.initState();
+    _repsController = TextEditingController(
+      text: widget.initialReps != null ? '${widget.initialReps}' : '',
+    );
+    _weightController = TextEditingController(text: widget.initialWeightText);
+  }
+
+  @override
+  void dispose() {
+    _repsController.dispose();
+    _weightController.dispose();
+    super.dispose();
+  }
+
+  void _apply() {
+    final l10n = context.l10n;
+    final rawReps = widget.normalizeDigits(_repsController.text);
+    final rawWeight = widget.normalizeDigits(_weightController.text);
+    int? parsedReps;
+    double? parsedWeight;
+    String? nextRepsError;
+    String? nextWeightError;
+
+    if (rawReps.isNotEmpty) {
+      parsedReps = int.tryParse(rawReps);
+      if (parsedReps == null || parsedReps < 0 || parsedReps > 500) {
+        nextRepsError = l10n.text('Enter a value between 0 and 500.');
+      }
+    }
+    if (rawWeight.isNotEmpty) {
+      parsedWeight = double.tryParse(rawWeight);
+      if (parsedWeight == null || parsedWeight < 0 || parsedWeight > 1500) {
+        nextWeightError = l10n.text('Enter a value between 0 and 1500.');
+      }
+    }
+
+    if (nextRepsError != null || nextWeightError != null) {
+      setState(() {
+        _repsError = nextRepsError;
+        _weightError = nextWeightError;
+      });
+      return;
+    }
+
+    Navigator.of(context).pop((
+      reps: parsedReps,
+      weightKg: parsedWeight,
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final l10n = context.l10n;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        GgTextField(
+          key: const ValueKey('guided-optionb-reps-field'),
+          controller: _repsController,
+          label: l10n.text('Actual reps'),
+          hint: widget.targetReps != null
+              ? '${widget.targetReps}'
+              : l10n.text('Optional'),
+          errorText: _repsError,
+          keyboardType: TextInputType.number,
+          forceLtr: true,
+        ),
+        SizedBox(height: tokens.spacingMd),
+        GgTextField(
+          key: const ValueKey('guided-optionb-weight-field'),
+          controller: _weightController,
+          label: l10n.text('Weight (kg)'),
+          hint: l10n.text('Optional'),
+          errorText: _weightError,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          forceLtr: true,
+        ),
+        SizedBox(height: tokens.spacingLg),
+        GgButton(
+          key: const ValueKey('guided-optionb-apply-button'),
+          label: l10n.text('Apply'),
+          minHeight: 56,
+          expand: true,
+          onPressed: _apply,
+        ),
+        if (_weightController.text.isNotEmpty) ...[
+          SizedBox(height: tokens.spacingXs),
+          GgButton(
+            key: const ValueKey('guided-optionb-clear-weight-button'),
+            label: l10n.text('Clear weight'),
+            variant: GgButtonVariant.ghost,
+            minHeight: 48,
+            expand: true,
+            onPressed: () {
+              setState(() {
+                _weightController.clear();
+                _weightError = null;
+              });
+            },
+          ),
+        ],
       ],
     );
   }
