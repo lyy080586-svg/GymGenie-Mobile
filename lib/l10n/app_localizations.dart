@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:gym_genie/core/design_system/gg_feedback_states.dart';
+import 'package:gym_genie/core/errors/app_exceptions.dart' as app;
 import 'package:gym_genie/core/utils/app_logger.dart';
 
 class AppLocalizations {
@@ -108,6 +109,31 @@ class AppLocalizations {
 
   String error(Object error) {
     AppLogger.w('User-facing error (${error.runtimeType}): $error');
+
+    if (error is app.AppException) {
+      final mapped = _messages[error.message.trim()];
+      if (mapped != null) return mapped;
+      if (error is app.NetworkException) {
+        return text(
+          'Connection error. Check your internet connection and try again.',
+        );
+      }
+      if (error is app.TimeoutException) {
+        return text('The request timed out. Please try again.');
+      }
+      if (error is app.SessionExpiredException) {
+        return text('Your session has expired. Please sign in again.');
+      }
+      if (isLikelyOfflineError(error.originalError ?? error.message)) {
+        return text(
+          'Connection error. Check your internet connection and try again.',
+        );
+      }
+      if (locale.languageCode == 'en') return error.message;
+      return text(
+        'Something went wrong while saving your changes. Please try again.',
+      );
+    }
 
     final raw = error.toString().trim();
     final known = _messages[raw];

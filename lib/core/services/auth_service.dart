@@ -5,9 +5,13 @@
 /// All raw [AuthException]s are caught here and mapped to [AppException].
 library;
 
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:gym_genie/core/config/env_config.dart';
+import 'package:gym_genie/core/constants/app_constants.dart';
 import 'package:gym_genie/core/errors/app_exceptions.dart' as app;
 import 'package:gym_genie/core/errors/exception_mapper.dart';
 import 'package:gym_genie/core/network/api_response.dart';
@@ -59,12 +63,16 @@ class AuthServiceImpl implements AuthService {
   const AuthServiceImpl(
     this._auth, [
     this._functions,
-    this._isolatedAuthFactory,
+    this._httpClientFactory,
+    this._authBaseUrl,
+    this._anonKey,
   ]);
 
   final GoTrueClient _auth;
   final FunctionsClient? _functions;
-  final GoTrueClient Function()? _isolatedAuthFactory;
+  final http.Client Function()? _httpClientFactory;
+  final String? _authBaseUrl;
+  final String? _anonKey;
 
   bool _requiresMandatoryPasswordChange(User? user) {
     if (user == null) return false;
@@ -73,11 +81,123 @@ class AuthServiceImpl implements AuthService {
   }
 
   bool _isInvalidCredentialsError(AuthException error) {
-    final normalizedMessage = error.message.toLowerCase();
-    final normalizedCode = error.code?.toLowerCase() ?? '';
-    return error.statusCode == '400' ||
-        normalizedCode == 'invalid_credentials' ||
-        normalizedMessage.contains('invalid login credentials');
+    final normalizedCode = error.code?.trim().toLowerCase() ?? '';
+    final normalizedMessage = error.message.trim().toLowerCase();
+    if (normalizedCode == 'invalid_credentials') return true;
+    if (normalizedCode.isNotEmpty) return false;
+    return normalizedMessage.contains('invalid login credentials') ||
+        normalizedMessage.contains('invalid_grant');
+  }
+
+  Map<String, dynamic>? _tryDecodeJsonMap(String body) {
+    if (body.trim().isEmpty) return null;
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map<String, dynamic>) return decoded;
+      if (decoded is Map) {
+        return decoded.map((key, value) => MapEntry('$key', value));
+      }
+    } catch (_) {
+      return null;
+    }
+    return null;
+  }
+
+  String? _extractAuthErrorCode(Map<String, dynamic>? payload) {
+    if (payload == null) return null;
+    final raw = payload['error_code'] ?? payload['code'];
+    if (raw is String && raw.trim().isNotEmpty) return raw.trim();
+    return null;
+  }
+
+  String? _extractAuthErrorMessage(Map<String, dynamic>? payload) {
+    if (payload == null) return null;
+    final raw = payload['msg'] ??
+        payload['message'] ??
+        payload['error_description'] ??
+        payload['error'];
+    if (raw is String && raw.trim().isNotEmpty) return raw.trim();
+    return null;
+  }
+
+  /// Verifies the user's current password via a stateless HTTP call against
+  /// `/auth/v1/token?grant_type=password` and revokes the temporary token via
+  /// `/auth/v1/logout?scope=local`.
+  ///
+  /// Deliberately avoids constructing a second [GoTrueClient], because on
+  /// Flutter Web every [GoTrueClient] joins the same browser BroadcastChannel
+  /// and calling `signOut` on it broadcasts `SIGNED_OUT` to the active session.
+  Future<void> _verifyCurrentPassword({
+    required String email,
+    required String password,
+  }) async {
+    final baseUrl =
+        (_authBaseUrl ?? EnvConfig.supabaseUrl).replaceAll(RegExp(r'/+$'), '');
+    final anonKey = _anonKey ?? EnvConfig.supabaseAnonKey;
+    final client = _httpClientFactory?.call() ?? http.Client();
+
+    try {
+      final tokenUri = Uri.parse('$baseUrl/auth/v1/token?grant_type=password');
+      final response = await client.post(
+        tokenUri,
+        headers: {
+          'apikey': anonKey,
+          'Content-Type': 'application/json',
+          'X-Supabase-Api-Version': '2024-01-01',
+        },
+        body: jsonEncode({
+          'email': email,
+          'password': password,
+        }),
+      );
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final decoded = _tryDecodeJsonMap(response.body);
+        if (decoded?['user'] == null) {
+          throw AuthApiException(
+            'Invalid login credentials',
+            statusCode: '400',
+            code: 'invalid_credentials',
+          );
+        }
+
+        final accessToken = decoded?['access_token'];
+        if (accessToken is String && accessToken.isNotEmpty) {
+          try {
+            final logoutUri = Uri.parse('$baseUrl/auth/v1/logout?scope=local');
+            await client.post(
+              logoutUri,
+              headers: {
+                'apikey': anonKey,
+                'Authorization': 'Bearer $accessToken',
+              },
+            );
+          } catch (_) {
+            // Best-effort revocation of temporary verification session.
+          }
+        }
+        return;
+      }
+
+      if (response.statusCode >= 500) {
+        throw AuthRetryableFetchException(
+          message: response.body,
+          statusCode: response.statusCode.toString(),
+        );
+      }
+
+      final decoded = _tryDecodeJsonMap(response.body);
+      final errorCode = _extractAuthErrorCode(decoded);
+      final message = _extractAuthErrorMessage(decoded) ??
+          'Authentication failed (${response.statusCode}).';
+      throw AuthApiException(
+        message,
+        statusCode: response.statusCode.toString(),
+        code: errorCode,
+      );
+    } finally {
+      client.close();
+    }
   }
 
   String? _extractFunctionErrorMessage(dynamic payload) {
@@ -245,10 +365,10 @@ class AuthServiceImpl implements AuthService {
         );
       }
 
-      if (newPassword.length < 6) {
+      if (newPassword.length < AppConstants.passwordMinLength) {
         return const ApiFailure(
           app.ValidationException(
-            message: 'Password must be at least 6 characters.',
+            message: 'Password must be at least 8 characters.',
           ),
         );
       }
@@ -262,29 +382,14 @@ class AuthServiceImpl implements AuthService {
         );
       }
 
-      // 1. Verify current password securely using an isolated client that does
-      // not disturb the active session, then revoke and dispose it cleanly.
-      final isolatedAuth = _isolatedAuthFactory?.call() ??
-          GoTrueClient(
-            url: '${EnvConfig.supabaseUrl}/auth/v1',
-            headers: {
-              'apikey': EnvConfig.supabaseAnonKey,
-            },
-            autoRefreshToken: false,
-          );
-
+      // 1. Verify current password via a stateless HTTP token request so we
+      // never create a second GoTrueClient (which shares BroadcastChannel on
+      // Flutter Web and would broadcast SIGNED_OUT to the active session).
       try {
-        final verifyRes = await isolatedAuth.signInWithPassword(
+        await _verifyCurrentPassword(
           email: user.email!,
           password: currentPassword,
         );
-        if (verifyRes.user == null) {
-          return const ApiFailure(
-            app.AuthException(
-              message: 'The current password you entered is incorrect.',
-            ),
-          );
-        }
       } on AuthException catch (e, st) {
         if (_isInvalidCredentialsError(e)) {
           return const ApiFailure(
@@ -294,15 +399,6 @@ class AuthServiceImpl implements AuthService {
           );
         }
         return ApiFailure(ExceptionMapper.map(e, st));
-      } finally {
-        try {
-          if (isolatedAuth.currentSession != null) {
-            await isolatedAuth.signOut(scope: SignOutScope.local);
-          }
-        } catch (_) {
-          // Best-effort revocation of temporary verification session.
-        }
-        isolatedAuth.dispose();
       }
 
       // 2. If user is under a mandatory password reset, clear app_metadata
@@ -320,8 +416,11 @@ class AuthServiceImpl implements AuthService {
       );
       try {
         await _auth.refreshSession();
-      } catch (_) {
-        // Password change succeeded; session refresh will retry automatically.
+      } catch (e) {
+        AppLogger.w(
+          'Session refresh after password change failed; keeping updated session.',
+          error: e,
+        );
       }
 
       AppLogger.i('Password changed successfully for user: ${user.id}');
@@ -336,10 +435,10 @@ class AuthServiceImpl implements AuthService {
     required String newPassword,
   }) async {
     try {
-      if (newPassword.length < 6) {
+      if (newPassword.length < AppConstants.passwordMinLength) {
         return const ApiFailure(
           app.ValidationException(
-            message: 'Password must be at least 6 characters.',
+            message: 'Password must be at least 8 characters.',
           ),
         );
       }

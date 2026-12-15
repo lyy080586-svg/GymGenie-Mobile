@@ -82,7 +82,7 @@
   "No trainer assigned": "لا يوجد مدرب معين",
   "No {role}s found.": "لم يتم العثور على {role}.",
   "Password": "كلمة المرور",
-  "Password must be at least 6 characters": "يجب ألا تقل كلمة المرور عن ٦ أحرف",
+  "Password must be at least 8 characters.": "يجب ألا تقل كلمة المرور عن ٨ أحرف.",
   "Password updated successfully! Welcome to GymGenie.": "تم تحديث كلمة المرور بنجاح! أهلًا بك في GymGenie.",
   "Password updated successfully.": "تم تحديث كلمة المرور بنجاح.",
   "Phone (optional)": "الهاتف (اختياري)",
@@ -580,5 +580,15 @@
   "{minutes} min": "{minutes} د",
   "This workout is not saved to your history yet. Workout tracking will be enabled once the server is ready.": "لم يُحفظ هذا التمرين في سجلك بعد. سيتم تفعيل تتبع التمارين بمجرد جاهزية الخادم.",
   "Done": "تم",
-  "Back": "رجوع"
+  "Back": "رجوع",
+  "The current password you entered is incorrect.": "كلمة المرور الحالية التي أدخلتها غير صحيحة.",
+  "Password is too weak. Use at least 8 characters with a mix of letters and numbers.": "كلمة المرور ضعيفة جدًا. استخدم ٨ أحرف على الأقل مع مزيج من الحروف والأرقام.",
+  "This password has appeared in a known data breach. Please choose a different password.": "ظهرت كلمة المرور هذه في تسريب بيانات معروف. يرجى اختيار كلمة مرور أخرى.",
+  "For your security, please sign out and sign in again before changing your password.": "لحماية حسابك، يرجى تسجيل الخروج ثم تسجيل الدخول مرة أخرى قبل تغيير كلمة المرور.",
+  "Too many attempts. Please wait a moment and try again.": "محاولات كثيرة جدًا. يرجى الانتظار قليلًا ثم المحاولة مرة أخرى.",
+  "Invalid email or password.": "البريد الإلكتروني أو كلمة المرور غير صحيحة.",
+  "The request timed out. Please try again.": "انتهت مهلة الطلب. يرجى المحاولة مرة أخرى.",
+  "A server error occurred. Please try again later.": "حدث خطأ في الخادم. يرجى المحاولة لاحقًا.",
+  "No internet connection. Please check your network.": "تعذر الاتصال بالإنترنت. تحقق من اتصالك وحاول مرة أخرى.",
+  "Failed to complete mandatory password change. Please try again.": "تعذر إكمال تغيير كلمة المرور الإلزامي. يرجى المحاولة مرة أخرى."
 }

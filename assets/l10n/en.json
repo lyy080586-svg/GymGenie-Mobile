@@ -82,7 +82,7 @@
   "No trainer assigned": "No trainer assigned",
   "No {role}s found.": "No {role}s found.",
   "Password": "Password",
-  "Password must be at least 6 characters": "Password must be at least 6 characters",
+  "Password must be at least 8 characters.": "Password must be at least 8 characters.",
   "Password updated successfully! Welcome to GymGenie.": "Password updated successfully! Welcome to GymGenie.",
   "Password updated successfully.": "Password updated successfully.",
   "Phone (optional)": "Phone (optional)",
@@ -576,5 +576,15 @@
   "{minutes} min": "{minutes} min",
   "This workout is not saved to your history yet. Workout tracking will be enabled once the server is ready.": "This workout is not saved to your history yet. Workout tracking will be enabled once the server is ready.",
   "Done": "Done",
-  "Back": "Back"
+  "Back": "Back",
+  "The current password you entered is incorrect.": "The current password you entered is incorrect.",
+  "Password is too weak. Use at least 8 characters with a mix of letters and numbers.": "Password is too weak. Use at least 8 characters with a mix of letters and numbers.",
+  "This password has appeared in a known data breach. Please choose a different password.": "This password has appeared in a known data breach. Please choose a different password.",
+  "For your security, please sign out and sign in again before changing your password.": "For your security, please sign out and sign in again before changing your password.",
+  "Too many attempts. Please wait a moment and try again.": "Too many attempts. Please wait a moment and try again.",
+  "Invalid email or password.": "Invalid email or password.",
+  "The request timed out. Please try again.": "The request timed out. Please try again.",
+  "A server error occurred. Please try again later.": "A server error occurred. Please try again later.",
+  "No internet connection. Please check your network.": "No internet connection. Please check your network.",
+  "Failed to complete mandatory password change. Please try again.": "Failed to complete mandatory password change. Please try again."
 }

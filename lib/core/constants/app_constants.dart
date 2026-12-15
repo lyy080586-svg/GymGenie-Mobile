@@ -26,6 +26,10 @@ abstract final class AppConstants {
   /// Minimum characters before a search query is fired.
   static const int searchMinLength = 2;
 
+  // ── Authentication ────────────────────────────────────────────────────
+  /// Unified minimum password length enforced across all mobile auth flows.
+  static const int passwordMinLength = 8;
+
   // ── Supabase Tables ───────────────────────────────────────────────────
   static const String exercisesTable = 'exercises';
   static const String exerciseImagesTable = 'exercise_images';

@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:gym_genie/core/auth/auth_providers.dart';
+import 'package:gym_genie/core/constants/app_constants.dart';
 import 'package:gym_genie/core/design_system/design_system.dart';
 import 'package:gym_genie/core/router/app_router.dart';
 import 'package:gym_genie/core/theme/app_theme.dart';
@@ -152,9 +153,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                                     'Please enter your password',
                                   );
                                 }
-                                if (value.length < 6) {
+                                if (value.length <
+                                    AppConstants.passwordMinLength) {
                                   return l10n.text(
-                                    'Password must be at least 6 characters',
+                                    'Password must be at least 8 characters.',
                                   );
                                 }
                                 return null;

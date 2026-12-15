@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:gym_genie/core/auth/auth_providers.dart';
+import 'package:gym_genie/core/constants/app_constants.dart';
 import 'package:gym_genie/core/design_system/design_system.dart';
 import 'package:gym_genie/core/network/api_response.dart';
 import 'package:gym_genie/core/router/app_router.dart';
@@ -202,9 +203,10 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
                                       'Please enter a new password',
                                     );
                                   }
-                                  if (value.length < 6) {
+                                  if (value.length <
+                                      AppConstants.passwordMinLength) {
                                     return l10n.text(
-                                      'Password must be at least 6 characters',
+                                      'Password must be at least 8 characters.',
                                     );
                                   }
                                   return null;

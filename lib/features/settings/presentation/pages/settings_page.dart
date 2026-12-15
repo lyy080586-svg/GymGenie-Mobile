@@ -10,6 +10,7 @@ import 'package:image_picker/image_picker.dart';
 
 import 'package:gym_genie/core/auth/auth_providers.dart';
 import 'package:gym_genie/core/auth/profile_provider.dart';
+import 'package:gym_genie/core/constants/app_constants.dart';
 import 'package:gym_genie/core/network/api_response.dart';
 import 'package:gym_genie/core/preferences/app_preferences.dart';
 import 'package:gym_genie/core/router/app_router.dart';
@@ -50,6 +51,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   Future<void> _handleChangePassword() async {
+    if (_isSubmitting) return;
     if (!_formKey.currentState!.validate()) return;
 
     final currentPassword = _currentPasswordController.text;
@@ -57,24 +59,30 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final confirmPassword = _confirmPasswordController.text;
 
     if (newPassword == currentPassword) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(context.l10n.text(
-            'New password cannot be the same as your current password.',
-          )),
-          backgroundColor: context.tokens.error,
-        ),
-      );
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          AppTheme.feedbackSnackBar(
+            context,
+            message: context.l10n.text(
+              'New password cannot be the same as your current password.',
+            ),
+            isError: true,
+          ),
+        );
       return;
     }
 
     if (newPassword != confirmPassword) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(context.l10n.text('New passwords do not match.')),
-          backgroundColor: context.tokens.error,
-        ),
-      );
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          AppTheme.feedbackSnackBar(
+            context,
+            message: context.l10n.text('New passwords do not match.'),
+            isError: true,
+          ),
+        );
       return;
     }
 
@@ -93,20 +101,24 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         _currentPasswordController.clear();
         _newPasswordController.clear();
         _confirmPasswordController.clear();
-        ScaffoldMessenger.of(context).showSnackBar(
-          AppTheme.feedbackSnackBar(
-            context,
-            message: context.l10n.text('Password updated successfully.'),
-          ),
-        );
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            AppTheme.feedbackSnackBar(
+              context,
+              message: context.l10n.text('Password updated successfully.'),
+            ),
+          );
       case ApiFailure(:final exception):
-        ScaffoldMessenger.of(context).showSnackBar(
-          AppTheme.feedbackSnackBar(
-            context,
-            message: context.l10n.error(exception.message),
-            isError: true,
-          ),
-        );
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            AppTheme.feedbackSnackBar(
+              context,
+              message: context.l10n.error(exception),
+              isError: true,
+            ),
+          );
     }
   }
 
@@ -698,9 +710,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                             return context.l10n
                                 .text('Please enter a new password');
                           }
-                          if (value.length < 6) {
-                            return context.l10n
-                                .text('Password must be at least 6 characters');
+                          if (value.length < AppConstants.passwordMinLength) {
+                            return context.l10n.text(
+                              'Password must be at least 8 characters.',
+                            );
                           }
                           return null;
                         },

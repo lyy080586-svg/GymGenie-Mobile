@@ -1,6 +1,9 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
@@ -17,22 +20,36 @@ class _MockUser extends Mock implements sb.User {}
 
 class _MockSession extends Mock implements sb.Session {}
 
+class _TrackingMockClient extends MockClient {
+  _TrackingMockClient(super.fn);
+
+  bool closed = false;
+
+  @override
+  void close() {
+    closed = true;
+    super.close();
+  }
+}
+
 void main() {
+  const testBaseUrl = 'https://project-ref.supabase.co';
+  const testAnonKey = 'test-anon-key';
+
   setUpAll(() {
     registerFallbackValue(sb.UserAttributes());
     registerFallbackValue(sb.SignOutScope.local);
   });
 
-  group('AuthServiceImpl.changePassword isolated client lifecycle', () {
+  group('AuthServiceImpl.changePassword stateless verification & error mapping',
+      () {
     late _MockGoTrueClient primaryAuth;
-    late _MockGoTrueClient isolatedAuth;
     late _MockFunctionsClient functions;
     late _MockUser user;
     late _MockSession session;
 
     setUp(() {
       primaryAuth = _MockGoTrueClient();
-      isolatedAuth = _MockGoTrueClient();
       functions = _MockFunctionsClient();
       user = _MockUser();
       session = _MockSession();
@@ -50,94 +67,194 @@ void main() {
       when(() => primaryAuth.refreshSession()).thenAnswer(
         (_) async => sb.AuthResponse(session: session, user: user),
       );
-      when(() => isolatedAuth.signOut(scope: any(named: 'scope')))
-          .thenAnswer((_) async {});
-      when(() => isolatedAuth.dispose()).thenReturn(null);
     });
 
-    test('signs out (local scope) and disposes isolated client on success',
-        () async {
-      final isolatedSession = _MockSession();
-      when(() => isolatedAuth.currentSession).thenReturn(isolatedSession);
-      when(
-        () => isolatedAuth.signInWithPassword(
-          email: 'member@gymgenie.test',
-          password: 'OldPassword1!',
-        ),
-      ).thenAnswer(
-        (_) async => sb.AuthResponse(session: isolatedSession, user: user),
-      );
-
-      final service = AuthServiceImpl(
+    AuthServiceImpl buildService(http.Client Function() clientFactory) {
+      return AuthServiceImpl(
         primaryAuth,
         functions,
-        () => isolatedAuth,
+        clientFactory,
+        testBaseUrl,
+        testAnonKey,
       );
+    }
+
+    _TrackingMockClient successVerifyClient({
+      List<http.Request>? recordedRequests,
+    }) {
+      return _TrackingMockClient((request) async {
+        recordedRequests?.add(request);
+        if (request.url.path.endsWith('/auth/v1/token')) {
+          return http.Response(
+            jsonEncode({
+              'access_token': 'temp-verify-token',
+              'user': {'id': 'user-1', 'email': 'member@gymgenie.test'},
+            }),
+            200,
+          );
+        }
+        if (request.url.path.endsWith('/auth/v1/logout')) {
+          return http.Response('', 204);
+        }
+        return http.Response('Unexpected path', 404);
+      });
+    }
+
+    test(
+      'verifies over stateless HTTP, revokes temporary token, closes client, and never signs out primary session',
+      () async {
+        final requests = <http.Request>[];
+        final client = successVerifyClient(recordedRequests: requests);
+        final service = buildService(() => client);
+
+        final result = await service.changePassword(
+          currentPassword: 'OldPassword1!',
+          newPassword: 'NewPassword2!',
+        );
+
+        expect(result, isA<ApiSuccess<void>>());
+        expect(client.closed, isTrue);
+        expect(requests, hasLength(2));
+
+        expect(
+          requests[0].url.toString(),
+          '$testBaseUrl/auth/v1/token?grant_type=password',
+        );
+        expect(requests[0].headers['apikey'], testAnonKey);
+        expect(
+          jsonDecode(requests[0].body),
+          {
+            'email': 'member@gymgenie.test',
+            'password': 'OldPassword1!',
+          },
+        );
+
+        expect(
+          requests[1].url.toString(),
+          '$testBaseUrl/auth/v1/logout?scope=local',
+        );
+        expect(requests[1].headers['Authorization'], 'Bearer temp-verify-token');
+
+        verify(() => primaryAuth.updateUser(any())).called(1);
+        verify(() => primaryAuth.refreshSession()).called(1);
+        verifyNever(() => primaryAuth.signOut(scope: any(named: 'scope')));
+      },
+    );
+
+    test('rejects passwords shorter than 8 characters before network calls',
+        () async {
+      var httpCalled = false;
+      final service = buildService(() {
+        httpCalled = true;
+        return successVerifyClient();
+      });
 
       final result = await service.changePassword(
         currentPassword: 'OldPassword1!',
-        newPassword: 'NewPassword2!',
-      );
-
-      expect(result, isA<ApiSuccess<void>>());
-      verify(() => isolatedAuth.signOut(scope: sb.SignOutScope.local))
-          .called(1);
-      verify(() => isolatedAuth.dispose()).called(1);
-      verify(() => primaryAuth.updateUser(any())).called(1);
-    });
-
-    test('disposes isolated client and returns incorrect-password error on 400',
-        () async {
-      when(() => isolatedAuth.currentSession).thenReturn(null);
-      when(
-        () => isolatedAuth.signInWithPassword(
-          email: 'member@gymgenie.test',
-          password: 'WrongPassword!',
-        ),
-      ).thenThrow(
-        const sb.AuthException(
-          'Invalid login credentials',
-          statusCode: '400',
-        ),
-      );
-
-      final service = AuthServiceImpl(
-        primaryAuth,
-        functions,
-        () => isolatedAuth,
-      );
-
-      final result = await service.changePassword(
-        currentPassword: 'WrongPassword!',
-        newPassword: 'NewPassword2!',
+        newPassword: '1234567',
       );
 
       expect(result, isA<ApiFailure<void>>());
       final failure = result as ApiFailure<void>;
-      expect(failure.exception, isA<app.AuthException>());
+      expect(failure.exception, isA<app.ValidationException>());
       expect(
         failure.exception.message,
-        'The current password you entered is incorrect.',
+        'Password must be at least 8 characters.',
       );
-      verify(() => isolatedAuth.dispose()).called(1);
+      expect(httpCalled, isFalse);
       verifyNever(() => primaryAuth.updateUser(any()));
     });
 
-    test('disposes isolated client and surfaces network errors cleanly',
+    test('rejects identical current and new password before network calls',
         () async {
-      when(() => isolatedAuth.currentSession).thenReturn(null);
-      when(
-        () => isolatedAuth.signInWithPassword(
-          email: 'member@gymgenie.test',
-          password: 'OldPassword1!',
-        ),
-      ).thenThrow(const SocketException('Failed host lookup'));
+      var httpCalled = false;
+      final service = buildService(() {
+        httpCalled = true;
+        return successVerifyClient();
+      });
 
-      final service = AuthServiceImpl(
-        primaryAuth,
-        functions,
-        () => isolatedAuth,
+      final result = await service.changePassword(
+        currentPassword: 'SamePassword1!',
+        newPassword: 'SamePassword1!',
       );
+
+      expect(result, isA<ApiFailure<void>>());
+      final failure = result as ApiFailure<void>;
+      expect(failure.exception, isA<app.ValidationException>());
+      expect(
+        failure.exception.message,
+        'New password cannot be the same as your current password.',
+      );
+      expect(httpCalled, isFalse);
+    });
+
+    test(
+      'maps invalid_credentials verification failure to wrong current password and closes client',
+      () async {
+        final client = _TrackingMockClient(
+          (_) async => http.Response(
+            jsonEncode({
+              'code': 'invalid_credentials',
+              'msg': 'Invalid login credentials',
+            }),
+            400,
+          ),
+        );
+        final service = buildService(() => client);
+
+        final result = await service.changePassword(
+          currentPassword: 'WrongPassword!',
+          newPassword: 'NewPassword2!',
+        );
+
+        expect(result, isA<ApiFailure<void>>());
+        final failure = result as ApiFailure<void>;
+        expect(failure.exception, isA<app.AuthException>());
+        expect(
+          failure.exception.message,
+          'The current password you entered is incorrect.',
+        );
+        expect(client.closed, isTrue);
+        verifyNever(() => primaryAuth.updateUser(any()));
+      },
+    );
+
+    test(
+      'does not mislabel non-credential 400 errors as wrong current password',
+      () async {
+        final client = _TrackingMockClient(
+          (_) async => http.Response(
+            jsonEncode({
+              'code': 'email_not_confirmed',
+              'msg': 'Email not confirmed',
+            }),
+            400,
+          ),
+        );
+        final service = buildService(() => client);
+
+        final result = await service.changePassword(
+          currentPassword: 'OldPassword1!',
+          newPassword: 'NewPassword2!',
+        );
+
+        expect(result, isA<ApiFailure<void>>());
+        final failure = result as ApiFailure<void>;
+        expect(failure.exception.message, 'Email not confirmed');
+        expect(
+          failure.exception.message,
+          isNot('The current password you entered is incorrect.'),
+        );
+        expect(client.closed, isTrue);
+      },
+    );
+
+    test('maps SocketException during verification to NetworkException',
+        () async {
+      final client = _TrackingMockClient(
+        (_) async => throw const SocketException('Failed host lookup'),
+      );
+      final service = buildService(() => client);
 
       final result = await service.changePassword(
         currentPassword: 'OldPassword1!',
@@ -147,9 +264,256 @@ void main() {
       expect(result, isA<ApiFailure<void>>());
       final failure = result as ApiFailure<void>;
       expect(failure.exception, isA<app.NetworkException>());
-      verify(() => isolatedAuth.dispose()).called(1);
+      expect(
+        failure.exception.message,
+        'Connection error. Check your internet connection and try again.',
+      );
+      expect(client.closed, isTrue);
       verifyNever(() => primaryAuth.updateUser(any()));
     });
+
+    test('maps Web http.ClientException during verification to NetworkException',
+        () async {
+      final client = _TrackingMockClient(
+        (_) async => throw http.ClientException('Failed to fetch'),
+      );
+      final service = buildService(() => client);
+
+      final result = await service.changePassword(
+        currentPassword: 'OldPassword1!',
+        newPassword: 'NewPassword2!',
+      );
+
+      expect(result, isA<ApiFailure<void>>());
+      final failure = result as ApiFailure<void>;
+      expect(failure.exception, isA<app.NetworkException>());
+      expect(client.closed, isTrue);
+    });
+
+    test('maps server 500 during verification to ServerException', () async {
+      final client = _TrackingMockClient(
+        (_) async => http.Response('Internal Server Error', 500),
+      );
+      final service = buildService(() => client);
+
+      final result = await service.changePassword(
+        currentPassword: 'OldPassword1!',
+        newPassword: 'NewPassword2!',
+      );
+
+      expect(result, isA<ApiFailure<void>>());
+      final failure = result as ApiFailure<void>;
+      expect(failure.exception, isA<app.ServerException>());
+      expect(
+        failure.exception.message,
+        'A server error occurred. Please try again later.',
+      );
+      expect(client.closed, isTrue);
+    });
+
+    test('maps same_password from updateUser to specific ValidationException',
+        () async {
+      when(() => primaryAuth.updateUser(any())).thenThrow(
+        sb.AuthApiException(
+          'New password should be different from the old password.',
+          statusCode: '422',
+          code: 'same_password',
+        ),
+      );
+      final service = buildService(() => successVerifyClient());
+
+      final result = await service.changePassword(
+        currentPassword: 'OldPassword1!',
+        newPassword: 'NewPassword2!',
+      );
+
+      expect(result, isA<ApiFailure<void>>());
+      final failure = result as ApiFailure<void>;
+      expect(failure.exception, isA<app.ValidationException>());
+      expect(
+        failure.exception.message,
+        'New password cannot be the same as your current password.',
+      );
+    });
+
+    test('maps weak_password from updateUser to specific weak-password message',
+        () async {
+      when(() => primaryAuth.updateUser(any())).thenThrow(
+        sb.AuthWeakPasswordException(
+          message: 'Password should contain at least one character of each.',
+          statusCode: '422',
+          reasons: const ['characters'],
+        ),
+      );
+      final service = buildService(() => successVerifyClient());
+
+      final result = await service.changePassword(
+        currentPassword: 'OldPassword1!',
+        newPassword: 'alllowercase',
+      );
+
+      expect(result, isA<ApiFailure<void>>());
+      final failure = result as ApiFailure<void>;
+      expect(failure.exception, isA<app.ValidationException>());
+      expect(
+        failure.exception.message,
+        'Password is too weak. Use at least 8 characters with a mix of letters and numbers.',
+      );
+    });
+
+    test('maps pwned weak_password from updateUser to breached-password message',
+        () async {
+      when(() => primaryAuth.updateUser(any())).thenThrow(
+        sb.AuthWeakPasswordException(
+          message: 'Password is known to be weak and easy to guess.',
+          statusCode: '422',
+          reasons: const ['pwned'],
+        ),
+      );
+      final service = buildService(() => successVerifyClient());
+
+      final result = await service.changePassword(
+        currentPassword: 'OldPassword1!',
+        newPassword: 'Password1234!',
+      );
+
+      expect(result, isA<ApiFailure<void>>());
+      final failure = result as ApiFailure<void>;
+      expect(failure.exception, isA<app.ValidationException>());
+      expect(
+        failure.exception.message,
+        'This password has appeared in a known data breach. Please choose a different password.',
+      );
+    });
+
+    test('maps reauthentication_needed from updateUser to reauth message',
+        () async {
+      when(() => primaryAuth.updateUser(any())).thenThrow(
+        sb.AuthApiException(
+          'Password update requires reauthentication',
+          statusCode: '422',
+          code: 'reauthentication_needed',
+        ),
+      );
+      final service = buildService(() => successVerifyClient());
+
+      final result = await service.changePassword(
+        currentPassword: 'OldPassword1!',
+        newPassword: 'NewPassword2!',
+      );
+
+      expect(result, isA<ApiFailure<void>>());
+      final failure = result as ApiFailure<void>;
+      expect(failure.exception, isA<app.AuthException>());
+      expect(
+        failure.exception.message,
+        'For your security, please sign out and sign in again before changing your password.',
+      );
+    });
+
+    test('maps over_request_rate_limit from updateUser to rate-limit message',
+        () async {
+      when(() => primaryAuth.updateUser(any())).thenThrow(
+        sb.AuthApiException(
+          'For security purposes, you can only request this after 60 seconds.',
+          statusCode: '429',
+          code: 'over_request_rate_limit',
+        ),
+      );
+      final service = buildService(() => successVerifyClient());
+
+      final result = await service.changePassword(
+        currentPassword: 'OldPassword1!',
+        newPassword: 'NewPassword2!',
+      );
+
+      expect(result, isA<ApiFailure<void>>());
+      final failure = result as ApiFailure<void>;
+      expect(failure.exception, isA<app.AuthException>());
+      expect(
+        failure.exception.message,
+        'Too many attempts. Please wait a moment and try again.',
+      );
+    });
+
+    test('maps AuthSessionMissingException to SessionExpiredException',
+        () async {
+      when(() => primaryAuth.updateUser(any())).thenThrow(
+        sb.AuthSessionMissingException(),
+      );
+      final service = buildService(() => successVerifyClient());
+
+      final result = await service.changePassword(
+        currentPassword: 'OldPassword1!',
+        newPassword: 'NewPassword2!',
+      );
+
+      expect(result, isA<ApiFailure<void>>());
+      final failure = result as ApiFailure<void>;
+      expect(failure.exception, isA<app.SessionExpiredException>());
+      expect(
+        failure.exception.message,
+        'Your session has expired. Please sign in again.',
+      );
+    });
+
+    test('maps AuthRetryableFetchException without statusCode to NetworkException',
+        () async {
+      when(() => primaryAuth.updateUser(any())).thenThrow(
+        sb.AuthRetryableFetchException(message: 'Failed to fetch'),
+      );
+      final service = buildService(() => successVerifyClient());
+
+      final result = await service.changePassword(
+        currentPassword: 'OldPassword1!',
+        newPassword: 'NewPassword2!',
+      );
+
+      expect(result, isA<ApiFailure<void>>());
+      final failure = result as ApiFailure<void>;
+      expect(failure.exception, isA<app.NetworkException>());
+    });
+
+    test(
+      'routes changePassword through mandatory edge function when must_change_password is true',
+      () async {
+        final unlockedUser = _MockUser();
+        when(() => unlockedUser.id).thenReturn('user-1');
+        when(() => unlockedUser.appMetadata)
+            .thenReturn(const {'must_change_password': false});
+        when(() => unlockedUser.userMetadata)
+            .thenReturn(const {'must_change_password': false});
+
+        when(() => user.appMetadata)
+            .thenReturn(const {'must_change_password': true});
+        when(
+          () => functions.invoke(
+            'complete-mandatory-password-change',
+            body: {'new_password': 'BrandNewPassword1!'},
+          ),
+        ).thenAnswer(
+          (_) async => sb.FunctionResponse(
+            status: 200,
+            data: {'success': true, 'must_change_password': false},
+          ),
+        );
+        when(() => primaryAuth.refreshSession()).thenAnswer((_) async {
+          when(() => primaryAuth.currentUser).thenReturn(unlockedUser);
+          return sb.AuthResponse(session: session, user: unlockedUser);
+        });
+
+        final service = buildService(() => successVerifyClient());
+
+        final result = await service.changePassword(
+          currentPassword: 'OldPassword1!',
+          newPassword: 'BrandNewPassword1!',
+        );
+
+        expect(result, isA<ApiSuccess<void>>());
+        verifyNever(() => primaryAuth.updateUser(any()));
+        verify(() => primaryAuth.refreshSession()).called(1);
+      },
+    );
   });
 
   group('AuthServiceImpl.updatePassword mandatory flow', () {
@@ -183,6 +547,21 @@ void main() {
       when(() => primaryAuth.currentSession).thenReturn(session);
       when(() => primaryAuth.onAuthStateChange)
           .thenAnswer((_) => const Stream.empty());
+    });
+
+    test('rejects passwords shorter than 8 characters', () async {
+      final service = AuthServiceImpl(primaryAuth, functions);
+
+      final result = await service.updatePassword(newPassword: '1234567');
+
+      expect(result, isA<ApiFailure<void>>());
+      final failure = result as ApiFailure<void>;
+      expect(failure.exception, isA<app.ValidationException>());
+      expect(
+        failure.exception.message,
+        'Password must be at least 8 characters.',
+      );
+      verifyNever(() => primaryAuth.updateUser(any()));
     });
 
     test(

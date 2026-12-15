@@ -41,6 +41,7 @@ dependencies:
 
   # Networking & Connectivity
   connectivity_plus: ^6.1.0
+  http: ^1.2.0
 
   # Logging
   logger: ^2.5.0
