@@ -21,6 +21,7 @@ class GgButton extends StatelessWidget {
     this.icon,
     this.isLoading = false,
     this.expand = false,
+    this.minHeight,
   });
 
   final String label;
@@ -29,6 +30,7 @@ class GgButton extends StatelessWidget {
   final IconData? icon;
   final bool isLoading;
   final bool expand;
+  final double? minHeight;
 
   @override
   Widget build(BuildContext context) {
@@ -106,7 +108,10 @@ class GgButton extends StatelessWidget {
       elevation: const WidgetStatePropertyAll<double>(0),
       shadowColor: const WidgetStatePropertyAll<Color>(Colors.transparent),
       minimumSize: WidgetStatePropertyAll<Size>(
-        Size(expand ? double.infinity : tokens.tapTarget, tokens.tapTarget),
+        Size(
+          expand ? double.infinity : tokens.tapTarget,
+          minHeight ?? tokens.tapTarget,
+        ),
       ),
       padding: WidgetStatePropertyAll<EdgeInsetsGeometry>(
         EdgeInsetsDirectional.symmetric(
