@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -7,6 +9,7 @@ import 'package:gym_genie/core/theme/app_theme.dart';
 import 'package:gym_genie/features/trainee/data/trainee_plan_service.dart';
 import 'package:gym_genie/features/trainee/domain/exercise_media_url.dart';
 import 'package:gym_genie/features/trainee/domain/workout_session_models.dart';
+import 'package:gym_genie/features/trainee/presentation/widgets/exercise_image_logger.dart';
 import 'package:gym_genie/features/trainee/presentation/widgets/exercise_media_widgets.dart';
 import 'package:gym_genie/l10n/app_localizations.dart';
 import 'package:mocktail/mocktail.dart';
@@ -20,6 +23,33 @@ final Uint8List _validTestPng = Uint8List.fromList(const <int>[
   0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
   0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
   0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+]);
+
+/// Valid 2-frame animated GIF89a (1x1 canvas, red -> blue, 100ms per frame,
+/// infinite Netscape 2.0 loop) for verifying multi-frame GIF playback.
+final Uint8List _validAnimatedTestGif = Uint8List.fromList(const <int>[
+  // Header: GIF89a
+  0x47, 0x49, 0x46, 0x38, 0x39, 0x61,
+  // Logical Screen Descriptor: 1x1, GCT flag=1, 2 colors (size=0)
+  0x01, 0x00, 0x01, 0x00, 0x80, 0x00, 0x00,
+  // Global Color Table: index 0 = red, index 1 = blue
+  0xFF, 0x00, 0x00, 0x00, 0x00, 0xFF,
+  // Netscape 2.0 Application Extension (infinite loop)
+  0x21, 0xFF, 0x0B,
+  0x4E, 0x45, 0x54, 0x53, 0x43, 0x41, 0x50, 0x45, 0x32, 0x2E, 0x30,
+  0x03, 0x01, 0x00, 0x00, 0x00,
+  // Frame 1: Graphic Control Extension (10cs = 100ms delay)
+  0x21, 0xF9, 0x04, 0x04, 0x0A, 0x00, 0x00, 0x00,
+  // Frame 1: Image Descriptor (1x1) + LZW data (color 0)
+  0x2C, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00,
+  0x02, 0x02, 0x44, 0x01, 0x00,
+  // Frame 2: Graphic Control Extension (10cs = 100ms delay)
+  0x21, 0xF9, 0x04, 0x04, 0x0A, 0x00, 0x00, 0x00,
+  // Frame 2: Image Descriptor (1x1) + LZW data (color 1)
+  0x2C, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00,
+  0x02, 0x02, 0x4C, 0x01, 0x00,
+  // GIF Trailer
+  0x3B,
 ]);
 
 /// Deterministic [ImageProvider] that immediately reports a load error inside
@@ -103,8 +133,11 @@ void main() {
         'https://drive.google.com/uc?id=$driveId&export=view',
         'https://drive.google.com/thumbnail?id=$driveId&sz=w1000',
         'https://docs.google.com/file/d/$driveId/edit',
+        'https://lh1.googleusercontent.com/d/$driveId',
+        'https://lh2.googleusercontent.com/u/0/d/$driveId=w600',
         'https://lh3.googleusercontent.com/d/$driveId',
         'https://lh3.googleusercontent.com/d/$driveId=w800',
+        driveId,
       ];
 
       for (final raw in inputs) {
@@ -123,8 +156,13 @@ void main() {
         );
         expect(
           resolved.thumbnailUrl,
-          'https://drive.google.com/thumbnail?id=$driveId&sz=w240',
+          'https://lh3.googleusercontent.com/d/$driveId=w240',
           reason: 'Thumbnail mismatch for $raw',
+        );
+        expect(
+          resolved.thumbnailFallbackUrl,
+          'https://drive.google.com/thumbnail?id=$driveId&sz=w240',
+          reason: 'Thumbnail fallback mismatch for $raw',
         );
       }
     });
@@ -456,7 +494,9 @@ void main() {
         expect(seenThumbUrls, isNotEmpty);
         expect(
           seenThumbUrls.every(
-            (u) => u.contains('drive.google.com/thumbnail') && u.contains('sz=w240'),
+            (u) =>
+                u.contains('lh3.googleusercontent.com/d/') &&
+                u.endsWith('=w240'),
           ),
           isTrue,
         );
@@ -465,6 +505,130 @@ void main() {
         final resized = firstImage.image as ResizeImage;
         expect(resized.width, lessThanOrEqualTo(168));
         expect(resized.height, lessThanOrEqualTo(168));
+      },
+    );
+
+    testWidgets(
+      'thumbnail retries Drive thumbnail fallback and logs errors in debug mode',
+      (tester) async {
+        final loggedEvents = <({String surface, String url, bool retry})>[];
+        debugExerciseImageErrorSink = ({
+          required surface,
+          required url,
+          required error,
+          required willRetryFallback,
+        }) {
+          loggedEvents.add((
+            surface: surface,
+            url: url,
+            retry: willRetryFallback,
+          ));
+        };
+        addTearDown(() => debugExerciseImageErrorSink = null);
+
+        final requestedUrls = <String>[];
+        await tester.pumpWidget(
+          _wrapApp(
+            overrides: [
+              exerciseImageProviderOverrideProvider.overrideWithValue(
+                (url, {required isThumbnail}) {
+                  requestedUrls.add(url);
+                  if (url.contains('lh3.googleusercontent.com')) {
+                    return _FailingImageProvider(url);
+                  }
+                  return MemoryImage(_validTestPng);
+                },
+              ),
+            ],
+            home: const Scaffold(
+              body: ExerciseThumbnail(
+                imageUrl:
+                    'https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOpQrStUvWx',
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pumpAndSettle();
+
+        expect(
+          requestedUrls,
+          contains(
+            'https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOpQrStUvWx=w240',
+          ),
+        );
+        expect(
+          requestedUrls,
+          contains(
+            'https://drive.google.com/thumbnail?id=1AbCdEfGhIjKlMnOpQrStUvWx&sz=w240',
+          ),
+        );
+        expect(
+          loggedEvents.any(
+            (e) =>
+                e.surface == 'ExerciseThumbnail' &&
+                e.url.endsWith('=w240') &&
+                e.retry,
+          ),
+          isTrue,
+        );
+        expect(
+          find.byKey(const ValueKey('exercise-thumbnail-placeholder')),
+          findsNothing,
+        );
+      },
+    );
+
+    testWidgets(
+      'renders a multi-frame animated GIF in ExerciseMediaStage without ResizeImage',
+      (tester) async {
+        final codec = await tester.runAsync(
+          () => ui.instantiateImageCodec(_validAnimatedTestGif),
+        );
+        expect(codec, isNotNull);
+        expect(codec!.frameCount, 2);
+        codec.dispose();
+
+        final requestedUrls = <String>[];
+        await tester.pumpWidget(
+          _wrapApp(
+            overrides: [
+              exerciseImageProviderOverrideProvider.overrideWithValue(
+                (url, {required isThumbnail}) {
+                  requestedUrls.add(url);
+                  return MemoryImage(_validAnimatedTestGif);
+                },
+              ),
+            ],
+            home: const Scaffold(
+              body: ExerciseMediaStage(
+                imageUrl:
+                    'https://lh3.googleusercontent.com/d/1AnimatedGifExercise00001',
+                semanticLabel: 'Jumping Jacks GIF',
+              ),
+            ),
+          ),
+        );
+
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+
+        expect(
+          requestedUrls,
+          ['https://lh3.googleusercontent.com/d/1AnimatedGifExercise00001'],
+        );
+        final imageWidget = tester.widget<Image>(find.byType(Image));
+        // Must NOT wrap animated GIFs in ResizeImage (which breaks multi-frame playback).
+        expect(imageWidget.image, isA<MemoryImage>());
+        expect(imageWidget.image, isNot(isA<ResizeImage>()));
+
+        // Advance past the 100ms frame delay to verify animation ticks cleanly.
+        await tester.pump(const Duration(milliseconds: 120));
+        expect(tester.takeException(), isNull);
+        expect(
+          find.byKey(const ValueKey('exercise-detail-image-placeholder')),
+          findsNothing,
+        );
       },
     );
   });

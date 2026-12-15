@@ -11,6 +11,7 @@ library;
 
 final RegExp _controlOrWhitespace = RegExp(r'[\s\x00-\x1F\x7F]');
 final RegExp _driveIdPattern = RegExp(r'^[A-Za-z0-9_-]{10,128}$');
+final RegExp _bareDriveIdPattern = RegExp(r'^[A-Za-z0-9_-]{25,60}$');
 final RegExp _youtubeIdPattern = RegExp(r'^[A-Za-z0-9_-]{11}$');
 
 const Set<String> _googleDriveHosts = {
@@ -20,6 +21,8 @@ const Set<String> _googleDriveHosts = {
 };
 
 const Set<String> _googleUserContentHosts = {
+  'lh1.googleusercontent.com',
+  'lh2.googleusercontent.com',
   'lh3.googleusercontent.com',
   'lh4.googleusercontent.com',
   'lh5.googleusercontent.com',
@@ -58,20 +61,35 @@ Uri? parseSafeHttpsUri(String? raw) {
 }
 
 /// Extracts a Google Drive file ID from allowlisted Google Drive or
-/// `lh*.googleusercontent.com/d/<id>` HTTPS URLs, mirroring GymGenie-Web's
-/// `googleDriveImage.ts` behavior while enforcing HTTPS-only safety.
+/// `lh*.googleusercontent.com/d/<id>` HTTPS URLs (or bare 25–60 char Drive IDs),
+/// mirroring GymGenie-Web's `googleDriveImage.ts` behavior while enforcing
+/// HTTPS-only safety for all URLs.
 String? extractGoogleDriveFileId(String? raw) {
-  final uri = parseSafeHttpsUri(raw);
+  if (raw == null) return null;
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty || _controlOrWhitespace.hasMatch(trimmed)) return null;
+
+  // Bare Google Drive file IDs (no scheme, slash, or dot).
+  if (!trimmed.contains(':') &&
+      !trimmed.contains('/') &&
+      !trimmed.contains('.') &&
+      _bareDriveIdPattern.hasMatch(trimmed)) {
+    return trimmed;
+  }
+
+  final uri = parseSafeHttpsUri(trimmed);
   if (uri == null) return null;
 
   final host = uri.host.toLowerCase();
   final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
 
   if (_googleUserContentHosts.contains(host)) {
-    // Format: https://lh3.googleusercontent.com/d/<id>[=w800...]
-    if (segments.length >= 2 && segments[0] == 'd') {
-      final candidate = segments[1].split('=').first;
-      if (_driveIdPattern.hasMatch(candidate)) return candidate;
+    // Formats: /d/<id>[=w800...] or /u/0/d/<id>[=w800...]
+    for (var i = 0; i < segments.length - 1; i++) {
+      if (segments[i] == 'd') {
+        final candidate = segments[i + 1].split('=').first;
+        if (_driveIdPattern.hasMatch(candidate)) return candidate;
+      }
     }
     return null;
   }
@@ -101,6 +119,7 @@ class ExerciseImageUrls {
     required this.thumbnailUrl,
     required this.isGoogleDrive,
     this.detailFallbackUrl,
+    this.thumbnailFallbackUrl,
   });
 
   /// Primary URL for the detail view (`lh3.googleusercontent.com/d/<id>` for
@@ -110,28 +129,33 @@ class ExerciseImageUrls {
   /// Secondary fallback URL for Drive images (`drive.google.com/thumbnail?sz=w1200`).
   final String? detailFallbackUrl;
 
-  /// Lightweight URL for scrolling lists (`drive.google.com/thumbnail?sz=w240`
-  /// for Drive links — static and downsized to minimize memory usage).
+  /// Lightweight URL for scrolling lists (`lh3.googleusercontent.com/d/<id>=w240`
+  /// for Drive links — direct 200 OK without a 302 redirect hop).
   final String thumbnailUrl;
+
+  /// Fallback URL for Drive list thumbnails (`drive.google.com/thumbnail?sz=w240`).
+  final String? thumbnailFallbackUrl;
 
   /// Whether the source resolved as a Google Drive image/GIF.
   final bool isGoogleDrive;
 
   /// Resolves [raw] into safe HTTPS image URLs, or `null` if missing/unsafe.
   static ExerciseImageUrls? resolve(String? raw) {
-    final uri = parseSafeHttpsUri(raw);
-    if (uri == null) return null;
-
     final driveId = extractGoogleDriveFileId(raw);
     if (driveId != null) {
       return ExerciseImageUrls(
         detailPrimaryUrl: 'https://lh3.googleusercontent.com/d/$driveId',
         detailFallbackUrl:
             'https://drive.google.com/thumbnail?id=$driveId&sz=w1200',
-        thumbnailUrl: 'https://drive.google.com/thumbnail?id=$driveId&sz=w240',
+        thumbnailUrl: 'https://lh3.googleusercontent.com/d/$driveId=w240',
+        thumbnailFallbackUrl:
+            'https://drive.google.com/thumbnail?id=$driveId&sz=w240',
         isGoogleDrive: true,
       );
     }
+
+    final uri = parseSafeHttpsUri(raw);
+    if (uri == null) return null;
 
     final safeUrl = uri.toString();
     return ExerciseImageUrls(

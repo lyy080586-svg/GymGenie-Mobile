@@ -1,8 +1,11 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:gym_genie/core/theme/app_theme.dart';
 import 'package:gym_genie/features/trainee/domain/exercise_media_url.dart';
+import 'package:gym_genie/features/trainee/presentation/widgets/exercise_image_logger.dart';
+import 'package:gym_genie/features/trainee/presentation/widgets/web_no_referrer_image.dart';
 import 'package:gym_genie/l10n/app_localizations.dart';
 
 /// Optional test/golden override returning an [ImageProvider] for a resolved
@@ -39,6 +42,7 @@ class ExerciseMediaStage extends ConsumerStatefulWidget {
 class _ExerciseMediaStageState extends ConsumerState<ExerciseMediaStage> {
   bool _useFallbackImage = false;
   bool _imageFailed = false;
+  final Set<String> _loggedErrorUrls = <String>{};
 
   @override
   void didUpdateWidget(covariant ExerciseMediaStage oldWidget) {
@@ -46,7 +50,40 @@ class _ExerciseMediaStageState extends ConsumerState<ExerciseMediaStage> {
     if (oldWidget.imageUrl != widget.imageUrl) {
       _useFallbackImage = false;
       _imageFailed = false;
+      _loggedErrorUrls.clear();
     }
+  }
+
+  void _handleImageError({
+    required String activeUrl,
+    required ExerciseImageUrls imageUrls,
+    required Object error,
+    StackTrace? stackTrace,
+  }) {
+    final canFallback =
+        !_useFallbackImage && imageUrls.detailFallbackUrl != null;
+    if (_loggedErrorUrls.add(activeUrl)) {
+      logExerciseImageErrorInDebug(
+        surface: 'ExerciseMediaStage',
+        url: activeUrl,
+        error: error,
+        stackTrace: stackTrace,
+        willRetryFallback: canFallback,
+      );
+    }
+    if (canFallback) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_useFallbackImage) {
+          setState(() => _useFallbackImage = true);
+        }
+      });
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_imageFailed) {
+        setState(() => _imageFailed = true);
+      }
+    });
   }
 
   @override
@@ -95,8 +132,55 @@ class _ExerciseMediaStageState extends ConsumerState<ExerciseMediaStage> {
         ? imageUrls.detailFallbackUrl!
         : imageUrls.detailPrimaryUrl;
 
-    final provider = imageOverride?.call(activeUrl, isThumbnail: false) ??
-        NetworkImage(activeUrl);
+    final loadingIndicator = Center(
+      child: CircularProgressIndicator(
+        strokeWidth: 2,
+        color: tokens.primary,
+      ),
+    );
+
+    final useWebHtmlImg =
+        kIsWeb && kSupportsWebNoReferrerImage && imageOverride == null;
+
+    final Widget mediaWidget;
+    if (useWebHtmlImg) {
+      mediaWidget = buildWebNoReferrerImage(
+        key: ValueKey('exercise-detail-web-image:$activeUrl'),
+        url: activeUrl,
+        fit: BoxFit.contain,
+        semanticLabel: widget.semanticLabel,
+        loadingPlaceholder: loadingIndicator,
+        onLoaded: () {},
+        onError: (error) => _handleImageError(
+          activeUrl: activeUrl,
+          imageUrls: imageUrls,
+          error: error,
+        ),
+      );
+    } else {
+      final provider = imageOverride?.call(activeUrl, isThumbnail: false) ??
+          NetworkImage(activeUrl);
+
+      mediaWidget = Image(
+        key: ValueKey('exercise-detail-image:$activeUrl'),
+        image: provider,
+        fit: BoxFit.contain,
+        semanticLabel: widget.semanticLabel,
+        gaplessPlayback: true,
+        errorBuilder: (_, error, stackTrace) {
+          _handleImageError(
+            activeUrl: activeUrl,
+            imageUrls: imageUrls,
+            error: error,
+            stackTrace: stackTrace,
+          );
+          if (!_useFallbackImage && imageUrls.detailFallbackUrl != null) {
+            return loadingIndicator;
+          }
+          return missingStage();
+        },
+      );
+    }
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(tokens.radiusLg),
@@ -108,32 +192,7 @@ class _ExerciseMediaStageState extends ConsumerState<ExerciseMediaStage> {
           borderRadius: BorderRadius.circular(tokens.radiusLg),
           border: Border.all(color: tokens.outline),
         ),
-        child: Image(
-          key: ValueKey('exercise-detail-image:$activeUrl'),
-          image: provider,
-          fit: BoxFit.contain,
-          semanticLabel: widget.semanticLabel,
-          gaplessPlayback: true,
-          errorBuilder: (_, __, ___) {
-            if (!_useFallbackImage && imageUrls.detailFallbackUrl != null) {
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted) setState(() => _useFallbackImage = true);
-              });
-              return Center(
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: tokens.primary,
-                ),
-              );
-            }
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted && !_imageFailed) {
-                setState(() => _imageFailed = true);
-              }
-            });
-            return missingStage();
-          },
-        ),
+        child: mediaWidget,
       ),
     );
   }
