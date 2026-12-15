@@ -115,12 +115,16 @@ WHERE ws.id = ra.id
 -- Backfill snapshot names for pre-existing sessions where possible.
 UPDATE public.workout_sessions ws
 SET
-  plan_name_snapshot = COALESCE(ws.plan_name_snapshot, wp.name),
-  day_name_snapshot = COALESCE(ws.day_name_snapshot, wd.name)
-FROM public.workout_plans wp
-LEFT JOIN public.workout_days wd ON wd.id = ws.workout_day_id
-WHERE ws.workout_plan_id = wp.id
-  AND (ws.plan_name_snapshot IS NULL OR ws.day_name_snapshot IS NULL);
+  plan_name_snapshot = COALESCE(
+    ws.plan_name_snapshot,
+    (SELECT wp.name FROM public.workout_plans wp WHERE wp.id = ws.workout_plan_id)
+  ),
+  day_name_snapshot = COALESCE(
+    ws.day_name_snapshot,
+    (SELECT wd.name FROM public.workout_days wd WHERE wd.id = ws.workout_day_id)
+  )
+WHERE ws.plan_name_snapshot IS NULL
+   OR ws.day_name_snapshot IS NULL;
 
 -- Enforce strict lifecycle timestamp consistency.
 ALTER TABLE public.workout_sessions
