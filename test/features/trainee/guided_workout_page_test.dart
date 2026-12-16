@@ -12,6 +12,7 @@ import 'package:gym_genie/features/trainee/domain/guided_workout/guided_workout_
 import 'package:gym_genie/features/trainee/domain/guided_workout/guided_workout_models.dart';
 import 'package:gym_genie/features/trainee/domain/workout_session_models.dart';
 import 'package:gym_genie/features/trainee/presentation/pages/guided_workout_page.dart';
+import 'package:gym_genie/features/trainee/presentation/providers/guided_workout_controller.dart';
 import 'package:gym_genie/features/trainee/presentation/providers/workout_execution_controller.dart';
 import 'package:gym_genie/features/trainee/presentation/widgets/exercise_media_widgets.dart';
 import 'package:gym_genie/l10n/app_localizations.dart';
@@ -149,17 +150,26 @@ Widget _buildGuidedApp({
   Locale locale = const Locale('en'),
   ThemeMode themeMode = ThemeMode.light,
   double textScale = 1.0,
+  bool persistenceEnabled = false,
+  ExerciseYoutubePlayerHooks? youtubeHooks,
+  bool useVideoThumbnailPlaceholder = false,
+  GlobalKey<NavigatorState>? navigatorKey,
 }) {
   return ProviderScope(
     key: UniqueKey(),
     overrides: [
       authNotifierProvider.overrideWith((_) => _StaticAuthNotifier(user)),
-      workoutPersistenceEnabledProvider.overrideWithValue(false),
+      workoutPersistenceEnabledProvider.overrideWithValue(persistenceEnabled),
       guidedWorkoutLocalStoreProvider.overrideWithValue(store),
       guidedWorkoutClockProvider.overrideWithValue(clock),
       restEndedFeedbackProvider.overrideWithValue(onRestEnded),
       exerciseImageProviderOverrideProvider.overrideWithValue(
-        (url, {required isThumbnail}) => MemoryImage(_testPng),
+        (url, {required isThumbnail}) {
+          if (useVideoThumbnailPlaceholder && url.contains('img.youtube.com')) {
+            return null;
+          }
+          return MemoryImage(_testPng);
+        },
       ),
       exerciseYoutubePlayerBuilderProvider.overrideWithValue(
         (_, videoId, {required startMuted}) => Container(
@@ -169,6 +179,8 @@ Widget _buildGuidedApp({
           child: Text('YT $videoId'),
         ),
       ),
+      if (youtubeHooks != null)
+        exerciseYoutubePlayerHooksProvider.overrideWithValue(youtubeHooks),
       workoutExecutionControllerProvider.overrideWith(
         (_) => WorkoutExecutionController(
           repository: const BackendBlockedWorkoutSessionRepository(),
@@ -178,6 +190,7 @@ Widget _buildGuidedApp({
       ),
     ],
     child: MaterialApp(
+      navigatorKey: navigatorKey,
       locale: locale,
       theme: AppTheme.lightThemeFor(locale),
       darkTheme: AppTheme.darkThemeFor(locale),
@@ -485,5 +498,312 @@ void main() {
     expect(rect.top, greaterThanOrEqualTo(0));
     expect(rect.bottom, lessThanOrEqualTo(568));
     expect(rect.height, greaterThanOrEqualTo(56));
+  });
+
+  testWidgets(
+      '360x640 shows counters, bounded image, set info, reps/weight chips, and Complete set without scrolling',
+      (tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final now = DateTime(2026, 12, 15, 10, 0);
+    final store = _MemoryGuidedStore();
+
+    await tester.pumpWidget(
+      _buildGuidedApp(
+        selection: _fiveExercises(),
+        store: store,
+        clock: () => now,
+        onRestEnded: () async {},
+        user: user,
+        persistenceEnabled: true,
+        useVideoThumbnailPlaceholder: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+
+    // Pinned counters near the top.
+    final exCounterRect =
+        tester.getRect(find.byKey(const ValueKey('guided-exercise-counter')));
+    final setCounterRect =
+        tester.getRect(find.byKey(const ValueKey('guided-set-counter')));
+    expect(exCounterRect.top, greaterThanOrEqualTo(0));
+    expect(setCounterRect.top, greaterThanOrEqualTo(0));
+    expect(exCounterRect.bottom, lessThan(160));
+
+    // Image stage is bounded (~<=30% of 640 dp viewport height).
+    final imageRect = tester.getRect(find.byType(ExerciseMediaStage));
+    expect(imageRect.height, lessThanOrEqualTo(640 * 0.30));
+
+    // Exercise title, target reps, reps & weight chips, and Complete set button
+    // are all visible without scrolling.
+    for (final finder in [
+      find.text('Barbell Bench Press'),
+      find.text('Target: 12 reps'),
+      find.byKey(const ValueKey('guided-edit-reps-button')),
+      find.byKey(const ValueKey('guided-edit-weight-button')),
+      find.byKey(const ValueKey('guided-complete-set-button')),
+    ]) {
+      expect(finder, findsOneWidget);
+      final rect = tester.getRect(finder);
+      expect(rect.top, greaterThanOrEqualTo(0));
+      expect(rect.bottom, lessThanOrEqualTo(640));
+    }
+
+    // Scroll view sits strictly above the bottom action bar (no Stack overlay).
+    final scrollRect =
+        tester.getRect(find.byKey(const ValueKey('guided-set-scroll-view')));
+    final bottomBarRect =
+        tester.getRect(find.byKey(const ValueKey('guided-bottom-action-bar')));
+    expect(scrollRect.bottom, lessThanOrEqualTo(bottomBarRect.top + 0.01));
+
+    // Scroll all the way down to the video card; counters remain pinned at top
+    // and Complete set remains outside the scroll view and tappable.
+    await tester.drag(
+      find.byKey(const ValueKey('guided-set-scroll-view')),
+      const Offset(0, -400),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.getRect(find.byKey(const ValueKey('guided-exercise-counter'))).top,
+      equals(exCounterRect.top),
+    );
+    expect(find.byKey(const ValueKey('guided-video-card')), findsOneWidget);
+    expect(find.byKey(const ValueKey('yt-dQw4w9WgXcQ-true')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('guided-complete-set-button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('guided-rest-countdown-text')),
+        findsOneWidget);
+  });
+
+  testWidgets(
+      'bottom Complete set button stays tappable with video card across screen sizes and 1.3x text scale',
+      (tester) async {
+    const viewports = <(Size, double)>[
+      (Size(320, 568), 1.3),
+      (Size(360, 640), 1.0),
+      (Size(360, 640), 1.3),
+      (Size(412, 915), 1.3),
+      (Size(768, 1024), 1.3),
+    ];
+
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    for (final (size, scale) in viewports) {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+
+      final now = DateTime(2026, 12, 15, 10, 0);
+      final store = _MemoryGuidedStore();
+
+      await tester.pumpWidget(
+        _buildGuidedApp(
+          selection: _fiveExercises(),
+          store: store,
+          clock: () => now,
+          onRestEnded: () async {},
+          user: user,
+          textScale: scale,
+          useVideoThumbnailPlaceholder: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull,
+          reason: 'Overflow at $size @ ${scale}x');
+
+      // Scroll down so the video card is in view.
+      await tester.drag(
+        find.byKey(const ValueKey('guided-set-scroll-view')),
+        const Offset(0, -500),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('guided-video-card')), findsOneWidget);
+      expect(find.byKey(const ValueKey('yt-dQw4w9WgXcQ-true')), findsNothing);
+
+      final scrollRect =
+          tester.getRect(find.byKey(const ValueKey('guided-set-scroll-view')));
+      final bottomBarRect = tester
+          .getRect(find.byKey(const ValueKey('guided-bottom-action-bar')));
+      expect(scrollRect.bottom, lessThanOrEqualTo(bottomBarRect.top + 0.01));
+
+      final completeBtn =
+          find.byKey(const ValueKey('guided-complete-set-button'));
+      final btnRect = tester.getRect(completeBtn);
+      expect(btnRect.top, greaterThanOrEqualTo(0));
+      expect(btnRect.bottom, lessThanOrEqualTo(size.height));
+      expect(btnRect.height, greaterThanOrEqualTo(56));
+
+      // Actually tap Complete set to prove nothing intercepts pointer events.
+      await tester.tap(completeBtn);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('guided-rest-countdown-text')),
+        findsOneWidget,
+        reason: 'Complete set tap failed at $size @ ${scale}x',
+      );
+    }
+  });
+
+  testWidgets(
+      'video card opens single modal YouTube player starting muted, toggles mute, disposes on close, and auto-closes when rest starts or page leaves',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    var createdCount = 0;
+    var disposedCount = 0;
+    var pausedCount = 0;
+    final muteEvents = <bool>[];
+    final selection = _fiveExercises();
+    final now = DateTime(2026, 12, 15, 10, 0);
+    final store = _MemoryGuidedStore();
+    final navKey = GlobalKey<NavigatorState>();
+
+    final hooks = ExerciseYoutubePlayerHooks(
+      onCreated: (videoId, {required startMuted}) {
+        expect(videoId, 'dQw4w9WgXcQ');
+        expect(startMuted, isTrue);
+        createdCount++;
+      },
+      onMuteChanged: (videoId, {required isMuted}) {
+        expect(videoId, 'dQw4w9WgXcQ');
+        muteEvents.add(isMuted);
+      },
+      onPaused: (_) => pausedCount++,
+      onDisposed: (_) => disposedCount++,
+    );
+
+    await tester.pumpWidget(
+      _buildGuidedApp(
+        selection: selection,
+        store: store,
+        clock: () => now,
+        onRestEnded: () async {},
+        user: user,
+        youtubeHooks: hooks,
+        useVideoThumbnailPlaceholder: true,
+        navigatorKey: navKey,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // No live player embedded in scroll view; placeholder thumbnail card shown.
+    expect(find.byKey(const ValueKey('yt-dQw4w9WgXcQ-true')), findsNothing);
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('guided-video-card')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('exercise-video-thumbnail-placeholder')),
+      findsOneWidget,
+    );
+
+    // 1) Tap video card -> opens modal sheet starting muted.
+    await tester.tap(find.byKey(const ValueKey('guided-video-card')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('exercise-video-modal-sheet')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('yt-dQw4w9WgXcQ-true')), findsOneWidget);
+    expect(find.text('Muted'), findsOneWidget);
+    expect(find.text('Unmute'), findsOneWidget);
+    expect(createdCount, 1);
+    expect(disposedCount, 0);
+    expect(ExerciseVideoPlayerSheet.isOpen, isTrue);
+
+    // 2) Single-player guard: attempting to open another sheet is a no-op.
+    await ExerciseVideoPlayerSheet.show(
+      navKey.currentContext!,
+      videoId: 'dQw4w9WgXcQ',
+      externalUri: Uri.parse('https://www.youtube.com/watch?v=dQw4w9WgXcQ'),
+    );
+    await tester.pumpAndSettle();
+    expect(createdCount, 1);
+
+    // 3) Toggle Unmute -> Mute.
+    await tester.tap(find.byKey(const ValueKey('video-sheet-mute-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.text('Sound on'), findsOneWidget);
+    expect(find.text('Mute'), findsOneWidget);
+    expect(muteEvents, [false]);
+
+    await tester.tap(find.byKey(const ValueKey('video-sheet-mute-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.text('Muted'), findsOneWidget);
+    expect(find.text('Unmute'), findsOneWidget);
+    expect(muteEvents, [false, true]);
+
+    // 4) Close button dismisses sheet and disposes player.
+    await tester.tap(find.byKey(const ValueKey('video-sheet-close-button')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('exercise-video-modal-sheet')),
+      findsNothing,
+    );
+    expect(disposedCount, 1);
+    expect(ExerciseVideoPlayerSheet.isOpen, isFalse);
+
+    // 5) Open sheet again, then start rest timer -> sheet auto-closes & disposes.
+    await tester.tap(find.byKey(const ValueKey('guided-video-card')));
+    await tester.pumpAndSettle();
+    expect(createdCount, 2);
+    expect(ExerciseVideoPlayerSheet.isOpen, isTrue);
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(GuidedWorkoutPage)),
+    );
+    await container
+        .read(
+          guidedWorkoutControllerProvider(GuidedWorkoutLaunchKey(selection))
+              .notifier,
+        )
+        .completeSet();
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('exercise-video-modal-sheet')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('guided-rest-countdown-text')),
+      findsOneWidget,
+    );
+    expect(pausedCount, greaterThanOrEqualTo(1));
+    expect(disposedCount, 2);
+    expect(ExerciseVideoPlayerSheet.isOpen, isFalse);
+
+    // 6) Skip rest, open sheet again, then leave page -> disposes cleanly.
+    await tester.tap(find.byKey(const ValueKey('guided-skip-rest-button')));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('guided-video-card')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('guided-video-card')));
+    await tester.pumpAndSettle();
+    expect(createdCount, 3);
+    expect(ExerciseVideoPlayerSheet.isOpen, isTrue);
+
+    // Replace widget tree (simulating leaving the route) -> disposes sheet.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    expect(disposedCount, 3);
+    expect(ExerciseVideoPlayerSheet.isOpen, isFalse);
   });
 }

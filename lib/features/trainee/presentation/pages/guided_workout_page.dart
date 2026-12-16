@@ -36,7 +36,12 @@ class _GuidedWorkoutPageState extends ConsumerState<GuidedWorkoutPage>
     with WidgetsBindingObserver {
   late final GuidedWorkoutLaunchKey _launchKey =
       GuidedWorkoutLaunchKey(widget.selection);
+  final ValueNotifier<int> _videoCloseSignal = ValueNotifier<int>(0);
   Timer? _ticker;
+
+  void _closeVideoModal() {
+    _videoCloseSignal.value++;
+  }
 
   @override
   void initState() {
@@ -74,6 +79,8 @@ class _GuidedWorkoutPageState extends ConsumerState<GuidedWorkoutPage>
 
   @override
   void dispose() {
+    _closeVideoModal();
+    _videoCloseSignal.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _ticker?.cancel();
     super.dispose();
@@ -217,24 +224,50 @@ class _GuidedWorkoutPageState extends ConsumerState<GuidedWorkoutPage>
     final l10n = context.l10n;
     final workout = view.workout;
 
+    final tokens = context.tokens;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final horizontalPadding =
+        screenWidth >= 600 ? tokens.spacingLg : tokens.spacingMd;
+
     ref.listen<GuidedWorkoutViewState>(
       guidedWorkoutControllerProvider(_launchKey),
-      (prev, next) => _announcePhaseTransition(
-        prev?.workout?.phase,
-        next.workout?.phase,
-      ),
+      (prev, next) {
+        final prevPhase = prev?.workout?.phase;
+        final nextPhase = next.workout?.phase;
+        final exerciseChanged =
+            prev?.workout?.currentExercise != next.workout?.currentExercise;
+        if (nextPhase == GuidedPhase.resting ||
+            nextPhase == GuidedPhase.summary ||
+            exerciseChanged) {
+          _closeVideoModal();
+        }
+        _announcePhaseTransition(prevPhase, nextPhase);
+      },
     );
 
     final showActiveActions = view.status == GuidedWorkoutViewStatus.ready &&
         workout != null &&
         workout.phase != GuidedPhase.summary;
 
+    final Widget? pinnedHeader =
+        view.status == GuidedWorkoutViewStatus.ready &&
+                workout != null &&
+                workout.phase == GuidedPhase.performing
+            ? GuidedSetProgressHeader(workout: workout)
+            : null;
+
     Widget? bottomAction;
     if (view.status == GuidedWorkoutViewStatus.ready && workout != null) {
       if (workout.phase == GuidedPhase.performing) {
         bottomAction = GuidedSetBottomBar(
-          onCompleteSet: controller.completeSet,
-          onUndo: controller.undo,
+          onCompleteSet: () {
+            _closeVideoModal();
+            unawaited(controller.completeSet());
+          },
+          onUndo: () {
+            _closeVideoModal();
+            unawaited(controller.undo());
+          },
           canUndo: workout.canUndo,
         );
       } else if (workout.phase == GuidedPhase.resting) {
@@ -252,6 +285,7 @@ class _GuidedWorkoutPageState extends ConsumerState<GuidedWorkoutPage>
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) {
+          _closeVideoModal();
           unawaited(_handleBackRequest(view));
         }
       },
@@ -262,7 +296,10 @@ class _GuidedWorkoutPageState extends ConsumerState<GuidedWorkoutPage>
         leading: IconButton(
           tooltip: l10n.text('Back'),
           icon: const Icon(Icons.arrow_back_rounded),
-          onPressed: () => _handleBackRequest(view),
+          onPressed: () {
+            _closeVideoModal();
+            unawaited(_handleBackRequest(view));
+          },
         ),
         actions: showActiveActions
             ? [
@@ -270,22 +307,63 @@ class _GuidedWorkoutPageState extends ConsumerState<GuidedWorkoutPage>
                   key: const ValueKey('guided-overview-button'),
                   tooltip: l10n.text('Workout overview'),
                   icon: const Icon(Icons.format_list_numbered_rounded),
-                  onPressed: () => GuidedOverviewSheet.show(
-                    context,
-                    workout: workout,
-                    onJumpTo: controller.jumpTo,
-                  ),
+                  onPressed: () {
+                    _closeVideoModal();
+                    unawaited(
+                      GuidedOverviewSheet.show(
+                        context,
+                        workout: workout,
+                        onJumpTo: controller.jumpTo,
+                      ),
+                    );
+                  },
                 ),
                 GgButton(
                   key: const ValueKey('guided-end-button'),
                   label: l10n.text('End'),
                   variant: GgButtonVariant.ghost,
-                  onPressed: _confirmEndWorkout,
+                  onPressed: () {
+                    _closeVideoModal();
+                    unawaited(_confirmEndWorkout());
+                  },
                 ),
               ]
             : null,
-        bottomAction: bottomAction,
-        body: _buildBody(context, view, controller, clock),
+        body: Column(
+          key: const ValueKey('guided-workout-column'),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (pinnedHeader != null) pinnedHeader,
+            Expanded(
+              child: _buildBody(context, view, controller, clock),
+            ),
+            if (bottomAction != null)
+              SafeArea(
+                top: false,
+                child: Container(
+                  key: const ValueKey('guided-bottom-action-bar'),
+                  decoration: BoxDecoration(
+                    color: tokens.surface,
+                    border: Border(top: BorderSide(color: tokens.outline)),
+                  ),
+                  padding: EdgeInsetsDirectional.fromSTEB(
+                    horizontalPadding,
+                    tokens.spacingSm,
+                    horizontalPadding,
+                    tokens.spacingSm,
+                  ),
+                  child: Align(
+                    alignment: AlignmentDirectional.center,
+                    heightFactor: 1,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 720),
+                      child: bottomAction,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -429,6 +507,7 @@ class _GuidedWorkoutPageState extends ConsumerState<GuidedWorkoutPage>
               draftWeightKg: view.draftWeightKg,
               onRepsChanged: controller.setDraftReps,
               onWeightChanged: controller.setDraftWeight,
+              closeVideoModalSignal: _videoCloseSignal,
             ),
           GuidedPhase.resting => GuidedRestView(
               workout: workout,

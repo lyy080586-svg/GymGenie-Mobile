@@ -216,6 +216,11 @@ void main() {
           'https://www.youtube.com/watch?v=$id',
           reason: raw,
         );
+        expect(
+          target.youtubeThumbnailUrl,
+          'https://img.youtube.com/vi/$id/hqdefault.jpg',
+          reason: raw,
+        );
       }
     });
 
@@ -223,6 +228,7 @@ void main() {
       final vimeo = ExerciseVideoTarget.parse('https://vimeo.com/123456789');
       expect(vimeo.kind, ExerciseVideoKind.externalHttps);
       expect(vimeo.youtubeVideoId, isNull);
+      expect(vimeo.youtubeThumbnailUrl, isNull);
       expect(vimeo.uri?.host, 'vimeo.com');
 
       // YouTube URL with malformed/non-11-char ID is NOT embedded in-app.

@@ -812,5 +812,11 @@
   "Back to trainees": "العودة إلى المتدربين",
   "Could not load trainee": "تعذر تحميل بيانات المتدرب",
   "Active workout": "تمرين نشط",
-  "Active nutrition": "تغذية نشطة"
+  "Active nutrition": "تغذية نشطة",
+  "Unmute": "تشغيل الصوت",
+  "Mute": "كتم الصوت",
+  "Muted": "مكتوم",
+  "Sound on": "الصوت مفعل",
+  "Play exercise video": "تشغيل فيديو التمرين",
+  "Tap to watch video": "اضغط لمشاهدة الفيديو"
 }

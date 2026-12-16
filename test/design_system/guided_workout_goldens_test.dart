@@ -119,7 +119,10 @@ Widget _goldenApp({
       guidedWorkoutClockProvider.overrideWithValue(() => now),
       restEndedFeedbackProvider.overrideWithValue(() async {}),
       exerciseImageProviderOverrideProvider.overrideWithValue(
-        (url, {required isThumbnail}) => MemoryImage(demoImageBytes),
+        (url, {required isThumbnail}) {
+          if (url.contains('img.youtube.com')) return null;
+          return MemoryImage(demoImageBytes);
+        },
       ),
       exerciseYoutubePlayerBuilderProvider.overrideWithValue(
         (_, videoId, {required startMuted}) => AspectRatio(
@@ -218,6 +221,42 @@ void main() {
         await expectLater(
           find.byType(MaterialApp),
           matchesGoldenFile('goldens/guided_set_$suffix.png'),
+        );
+      });
+
+      testWidgets('guided_video_card_$suffix', (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final selection = _guidedSelection(isArabic);
+        await tester.pumpWidget(
+          _goldenApp(
+            locale: locale,
+            themeMode: themeMode,
+            home: GuidedWorkoutPage(selection: selection),
+            store: _SeededGuidedStore(),
+            now: fixedNow,
+            demoImageBytes: demoImageBytes,
+            user: user,
+          ),
+        );
+        await tester.pumpAndSettle();
+        await _precacheRenderedImages(tester);
+
+        // Scroll down so the full YouTube thumbnail placeholder card sits
+        // inside the Expanded scroll area while counters stay pinned on top
+        // and Complete set stays pinned below with zero overlap.
+        await tester.drag(
+          find.byKey(const ValueKey('guided-set-scroll-view')),
+          const Offset(0, -320),
+        );
+        await tester.pumpAndSettle();
+
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('goldens/guided_video_card_$suffix.png'),
         );
       });
     }

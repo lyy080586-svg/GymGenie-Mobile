@@ -96,7 +96,7 @@ class _ExerciseMediaStageState extends ConsumerState<ExerciseMediaStage> {
 
     Widget missingStage() => Container(
           key: const ValueKey('exercise-detail-image-placeholder'),
-          height: widget.height.clamp(120, 200).toDouble(),
+          height: widget.height.clamp(104, 180).toDouble(),
           decoration: BoxDecoration(
             color: tokens.surfaceVariant,
             borderRadius: BorderRadius.circular(tokens.radiusLg),

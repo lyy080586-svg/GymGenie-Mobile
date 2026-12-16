@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
 import 'package:gym_genie/core/design_system/design_system.dart';
@@ -8,11 +6,88 @@ import 'package:gym_genie/features/trainee/domain/guided_workout/guided_workout_
 import 'package:gym_genie/features/trainee/presentation/widgets/exercise_media_widgets.dart';
 import 'package:gym_genie/l10n/app_localizations.dart';
 
+/// Pinned top progress bar showing the active exercise counter, set counter,
+/// and overall workout progress so they never scroll out of sight.
+class GuidedSetProgressHeader extends StatelessWidget {
+  const GuidedSetProgressHeader({
+    required this.workout,
+    super.key,
+  });
+
+  final GuidedWorkoutState workout;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final l10n = context.l10n;
+    final exercise = workout.exercises[workout.currentExercise];
+    final exercisePos = workout.runnablePosition(workout.currentExercise);
+    final totalExercises = workout.runnableIndices.length;
+    final currentSet = workout.currentSetNumber;
+    final totalSetsForEx = exercise.sets;
+    final overallProgress = workout.totalSets == 0
+        ? 0.0
+        : (workout.completedSetCount / workout.totalSets).clamp(0.0, 1.0);
+
+    return Container(
+      key: const ValueKey('guided-progress-header'),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        border: Border(bottom: BorderSide(color: tokens.outline)),
+      ),
+      padding: EdgeInsetsDirectional.symmetric(vertical: tokens.spacingSm),
+      child: GgConstrainedContent(
+        maxWidth: 720,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Wrap(
+              spacing: tokens.spacingSm,
+              runSpacing: tokens.spacingXs,
+              children: [
+                GgStatusChip(
+                  key: const ValueKey('guided-exercise-counter'),
+                  label: l10n.text(
+                    'Exercise {current} of {total}',
+                    values: {'current': exercisePos, 'total': totalExercises},
+                  ),
+                  tone: GgStatusTone.info,
+                  icon: Icons.fitness_center_rounded,
+                ),
+                GgStatusChip(
+                  key: const ValueKey('guided-set-counter'),
+                  label: l10n.text(
+                    'Set {current} of {total}',
+                    values: {'current': currentSet, 'total': totalSetsForEx},
+                  ),
+                  tone: GgStatusTone.energy,
+                  icon: Icons.repeat_rounded,
+                ),
+              ],
+            ),
+            SizedBox(height: tokens.spacingXs + 2),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(tokens.radiusFull),
+              child: LinearProgressIndicator(
+                value: overallProgress,
+                minHeight: 5,
+                backgroundColor: tokens.surfaceVariant,
+                color: tokens.primary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Scrollable performing-set body for the guided workout screen.
 ///
-/// The primary "Complete set" button and "Undo last set" button are pinned in
-/// [GuidedSetBottomBar] via `GgScaffold.bottomAction` so they remain visible
-/// at 320 dp width and 1.3x text scale even when media is shown.
+/// The exercise/set counters are pinned above in [GuidedSetProgressHeader],
+/// and the primary "Complete set" and "Undo last set" buttons sit outside the
+/// scroll area in [GuidedSetBottomBar] inside a `Column` + `SafeArea`.
 class GuidedSetView extends StatefulWidget {
   const GuidedSetView({
     required this.workout,
@@ -21,6 +96,7 @@ class GuidedSetView extends StatefulWidget {
     this.draftWeightKg,
     this.onRepsChanged,
     this.onWeightChanged,
+    this.closeVideoModalSignal,
     super.key,
   });
 
@@ -30,6 +106,7 @@ class GuidedSetView extends StatefulWidget {
   final double? draftWeightKg;
   final ValueChanged<int?>? onRepsChanged;
   final ValueChanged<double?>? onWeightChanged;
+  final Listenable? closeVideoModalSignal;
 
   @override
   State<GuidedSetView> createState() => _GuidedSetViewState();
@@ -105,25 +182,22 @@ class _GuidedSetViewState extends State<GuidedSetView> {
     final l10n = context.l10n;
     final workout = widget.workout;
     final exercise = workout.exercises[workout.currentExercise];
-    final exercisePos = workout.runnablePosition(workout.currentExercise);
-    final totalExercises = workout.runnableIndices.length;
-    final currentSet = workout.currentSetNumber;
-    final totalSetsForEx = exercise.sets;
-    final overallProgress = workout.totalSets == 0
-        ? 0.0
-        : (workout.completedSetCount / workout.totalSets).clamp(0.0, 1.0);
 
     final screenHeight = MediaQuery.sizeOf(context).height;
-    final mediaHeight = math.min(220.0, screenHeight * 0.28);
+    // Keep image height around 24% of viewport height (capped at 192 dp) so
+    // the image, exercise title, target reps, Option B chips, and bottom
+    // Complete set button remain visible without scrolling on 360x640 phones.
+    final mediaHeight = (screenHeight * 0.24).clamp(112.0, 192.0).toDouble();
     final exerciseName = exercise.name.isEmpty
         ? l10n.text('Exercise unavailable')
         : exercise.name;
     final effectiveReps = widget.draftReps ?? exercise.targetReps;
 
     return SingleChildScrollView(
+      key: const ValueKey('guided-set-scroll-view'),
       padding: EdgeInsetsDirectional.fromSTEB(
         0,
-        tokens.spacingSmMd,
+        tokens.spacingSm,
         0,
         tokens.spacingLg,
       ),
@@ -132,64 +206,34 @@ class _GuidedSetViewState extends State<GuidedSetView> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Wrap(
-              spacing: tokens.spacingSm,
-              runSpacing: tokens.spacingXs,
-              children: [
-                GgStatusChip(
-                  label: l10n.text(
-                    'Exercise {current} of {total}',
-                    values: {'current': exercisePos, 'total': totalExercises},
-                  ),
-                  tone: GgStatusTone.info,
-                  icon: Icons.fitness_center_rounded,
-                ),
-                GgStatusChip(
-                  label: l10n.text(
-                    'Set {current} of {total}',
-                    values: {'current': currentSet, 'total': totalSetsForEx},
-                  ),
-                  tone: GgStatusTone.energy,
-                  icon: Icons.repeat_rounded,
-                ),
-              ],
-            ),
-            SizedBox(height: tokens.spacingSm),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(tokens.radiusFull),
-              child: LinearProgressIndicator(
-                value: overallProgress,
-                minHeight: 6,
-                backgroundColor: tokens.surfaceVariant,
-                color: tokens.primary,
-              ),
-            ),
-            SizedBox(height: tokens.spacingMd),
             ExerciseMediaStage(
               imageUrl: exercise.imageUrl,
               semanticLabel: exerciseName,
               height: mediaHeight,
             ),
-            SizedBox(height: tokens.spacingMd),
+            SizedBox(height: tokens.spacingSmMd),
             Text(
               exerciseName,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: textTheme.headlineSmall?.copyWith(color: tokens.onSurface),
+              style: textTheme.titleLarge?.copyWith(
+                color: tokens.onSurface,
+                fontWeight: FontWeight.w700,
+              ),
             ),
             SizedBox(height: tokens.spacingSm),
             GgCard(
               variant: GgCardVariant.highlighted,
               padding: EdgeInsetsDirectional.symmetric(
                 horizontal: tokens.spacingMd,
-                vertical: tokens.spacingSmMd,
+                vertical: tokens.spacingSm,
               ),
               child: Row(
                 children: [
                   Icon(
                     Icons.flag_outlined,
                     color: tokens.onPrimaryContainer,
-                    size: 22,
+                    size: 20,
                   ),
                   SizedBox(width: tokens.spacingSm),
                   Expanded(
@@ -197,7 +241,7 @@ class _GuidedSetViewState extends State<GuidedSetView> {
                       exercise.targetReps != null
                           ? l10n.targetReps(exercise.targetReps!)
                           : l10n.text('Target reps not set'),
-                      style: textTheme.titleLarge?.copyWith(
+                      style: textTheme.titleMedium?.copyWith(
                         color: tokens.onPrimaryContainer,
                         fontWeight: FontWeight.w700,
                       ),
@@ -313,7 +357,9 @@ class _GuidedSetViewState extends State<GuidedSetView> {
               SizedBox(height: tokens.spacingMd),
               ExerciseVideoPanel(
                 videoUrl: exercise.videoUrl,
-                initiallyExpanded: false,
+                openYoutubeInModal: true,
+                exerciseTitle: exerciseName,
+                closeModalSignal: widget.closeVideoModalSignal,
               ),
             ],
           ],

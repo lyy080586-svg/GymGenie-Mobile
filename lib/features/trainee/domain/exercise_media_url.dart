@@ -201,6 +201,13 @@ class ExerciseVideoTarget {
   final String? youtubeVideoId;
   final Uri? uri;
 
+  /// Validated HTTPS YouTube thumbnail URL derived strictly from the
+  /// allowlisted 11-character [youtubeVideoId], or `null` for non-YouTube targets.
+  String? get youtubeThumbnailUrl =>
+      kind == ExerciseVideoKind.youtube && youtubeVideoId != null
+          ? 'https://img.youtube.com/vi/$youtubeVideoId/hqdefault.jpg'
+          : null;
+
   /// Parses [raw] into a safe video playback target.
   ///
   /// - Empty / `null` -> [ExerciseVideoKind.none]
