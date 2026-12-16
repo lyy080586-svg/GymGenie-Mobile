@@ -14,8 +14,11 @@ import 'package:gym_genie/features/auth/presentation/pages/reset_password_page.d
 import 'package:gym_genie/features/exercises/presentation/pages/exercise_detail_page.dart';
 import 'package:gym_genie/features/exercises/presentation/pages/exercise_list_page.dart';
 import 'package:gym_genie/features/home/presentation/pages/home_page.dart';
+import 'package:gym_genie/features/settings/presentation/pages/edit_personal_data_page.dart';
 import 'package:gym_genie/features/settings/presentation/pages/settings_page.dart';
 import 'package:gym_genie/features/splash/presentation/pages/splash_page.dart';
+import 'package:gym_genie/features/trainer/presentation/pages/trainer_performance_page.dart';
+import 'package:gym_genie/features/trainer/presentation/pages/trainer_progress_photos_page.dart';
 
 /// Centralized route path constants.
 abstract final class AppRoutes {
@@ -25,6 +28,7 @@ abstract final class AppRoutes {
   static const String resetPassword = '/reset-password';
   static const String home = '/home';
   static const String settings = '/settings';
+  static const String editPersonalData = '/settings/personal-data';
   static const String exerciseList = '/exercises';
   static const String exerciseDetail = '/exercises/detail';
 
@@ -33,12 +37,21 @@ abstract final class AppRoutes {
   static const String ownerPeople = '/owner/people';
   static const String ownerSubscriptions = '/owner/subscriptions';
   static const String ownerChat = '/owner/chat';
+  static const String ownerChatDetail = '/owner/chat/:conversationId';
 
   // Trainer stateful tabs
   static const String trainerToday = '/trainer/today';
   static const String trainerTrainees = '/trainer/trainees';
+  static const String trainerTraineeDetail = '/trainer/trainees/:traineeId';
+  /// Legacy path kept only to redirect to [trainerTrainees].
   static const String trainerPlans = '/trainer/plans';
+  static const String trainerReports = '/trainer/reports';
+  static const String trainerProgressPhotos = '/trainer/progress-photos';
   static const String trainerChat = '/trainer/chat';
+  static const String trainerChatDetail = '/trainer/chat/:conversationId';
+
+  static String trainerTraineeDetailPath(String traineeId) =>
+      '$trainerTrainees/${Uri.encodeComponent(traineeId)}';
 
   // Trainee stateful tabs
   static const String traineeHome = '/trainee/home';
@@ -46,6 +59,16 @@ abstract final class AppRoutes {
   static const String traineeNutrition = '/trainee/nutrition';
   static const String traineeProgress = '/trainee/progress';
   static const String traineeChat = '/trainee/chat';
+  static const String traineeChatDetail = '/trainee/chat/:conversationId';
+
+  static String chatForRole(String role) => switch (role) {
+        'owner' => ownerChat,
+        'trainer' => trainerChat,
+        _ => traineeChat,
+      };
+
+  static String chatDetailForRole(String role, String conversationId) =>
+      '${chatForRole(role)}/${Uri.encodeComponent(conversationId)}';
 
   static String homeForRole(String? role) => switch (role) {
         'owner' => ownerOverview,
@@ -114,6 +137,15 @@ abstract final class AppRouter {
 
       case AppRoutes.settings:
         return _slide(const SettingsPage());
+
+      case AppRoutes.editPersonalData:
+        return _slide(const EditPersonalDataPage());
+
+      case AppRoutes.trainerReports:
+        return _slide(const TrainerPerformancePage());
+
+      case AppRoutes.trainerProgressPhotos:
+        return _slide(const TrainerProgressPhotosPage());
 
       case AppRoutes.exerciseList:
         final muscleGroup = settings.arguments as String?;

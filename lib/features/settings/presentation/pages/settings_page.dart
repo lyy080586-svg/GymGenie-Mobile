@@ -88,37 +88,55 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
     setState(() => _isSubmitting = true);
 
-    final result = await ref.read(authNotifierProvider.notifier).changePassword(
-          currentPassword: currentPassword,
-          newPassword: newPassword,
+    try {
+      final result = await ref
+          .read(authNotifierProvider.notifier)
+          .changePassword(
+            currentPassword: currentPassword,
+            newPassword: newPassword,
+          );
+
+      if (!mounted) return;
+
+      switch (result) {
+        case ApiSuccess():
+          _currentPasswordController.clear();
+          _newPasswordController.clear();
+          _confirmPasswordController.clear();
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              AppTheme.feedbackSnackBar(
+                context,
+                message: context.l10n.text('Password updated successfully.'),
+              ),
+            );
+        case ApiFailure(:final exception):
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              AppTheme.feedbackSnackBar(
+                context,
+                message: context.l10n.error(exception),
+                isError: true,
+              ),
+            );
+      }
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          AppTheme.feedbackSnackBar(
+            context,
+            message: context.l10n.error(error),
+            isError: true,
+          ),
         );
-
-    if (!mounted) return;
-    setState(() => _isSubmitting = false);
-
-    switch (result) {
-      case ApiSuccess():
-        _currentPasswordController.clear();
-        _newPasswordController.clear();
-        _confirmPasswordController.clear();
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            AppTheme.feedbackSnackBar(
-              context,
-              message: context.l10n.text('Password updated successfully.'),
-            ),
-          );
-      case ApiFailure(:final exception):
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            AppTheme.feedbackSnackBar(
-              context,
-              message: context.l10n.error(exception),
-              isError: true,
-            ),
-          );
+    } finally {
+      if (mounted) {
+        setState(() => _isSubmitting = false);
+      }
     }
   }
 
@@ -534,6 +552,69 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   label: Text(context.l10n.text('Edit profile information')),
                 ),
               ),
+              if (role == 'trainee') ...[
+                const SizedBox(height: AppTheme.spacingMd),
+                Material(
+                  color: context.tokens.surface,
+                  borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                  child: InkWell(
+                    key: const ValueKey('settings-edit-personal-data-tile'),
+                    borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                    onTap: () => context.navPush(AppRoutes.editPersonalData),
+                    child: Padding(
+                      padding: const EdgeInsets.all(AppTheme.spacingMd),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              color: context.tokens.primaryContainer,
+                              borderRadius:
+                                  BorderRadius.circular(AppTheme.radiusSm),
+                            ),
+                            child: Icon(
+                              Icons.monitor_weight_outlined,
+                              color: context.tokens.onPrimaryContainer,
+                            ),
+                          ),
+                          const SizedBox(width: AppTheme.spacingMd),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  context.l10n.text('Edit personal data'),
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .titleMedium
+                                      ?.copyWith(fontWeight: FontWeight.w600),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  context.l10n.text(
+                                    'Height, weight, date of birth, goal & notes',
+                                  ),
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .bodySmall
+                                      ?.copyWith(
+                                        color: context.tokens.onSurfaceMuted,
+                                      ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            color: context.tokens.onSurfaceMuted,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: AppTheme.spacingLg),
 
               Text(

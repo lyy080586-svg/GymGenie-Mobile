@@ -9,11 +9,12 @@ import 'package:gym_genie/core/services/supabase_client_provider.dart';
 
 /// Compile-time toggle for workout session persistence (`00022` v2 RPCs).
 ///
-/// Strictly OFF by default until staging verification and rollout sign-off.
-const bool kDefaultWorkoutPersistenceEnabled = bool.fromEnvironment(
-  'ENABLE_WORKOUT_PERSISTENCE',
-  defaultValue: false,
-);
+/// ON by default now that `00021`/`00022` are live. Pass
+/// `--dart-define=WORKOUT_PERSISTENCE_ENABLED=false` (or legacy
+/// `--dart-define=ENABLE_WORKOUT_PERSISTENCE=false`) as a kill switch.
+const bool kDefaultWorkoutPersistenceEnabled =
+    bool.fromEnvironment('WORKOUT_PERSISTENCE_ENABLED', defaultValue: true) &&
+        bool.fromEnvironment('ENABLE_WORKOUT_PERSISTENCE', defaultValue: true);
 
 /// Runtime Riverpod flag controlling whether guided workouts persist to
 /// Supabase via `start_workout_session` / `log_workout_set` /
@@ -273,6 +274,54 @@ class SupabaseWorkoutTrackingRemote implements WorkoutTrackingRemote {
   }
 }
 
-final workoutTrackingRemoteProvider = Provider<WorkoutTrackingRemote>(
-  (ref) => SupabaseWorkoutTrackingRemote(ref.watch(supabaseClientProvider)),
-);
+class _UninitializedWorkoutTrackingRemote implements WorkoutTrackingRemote {
+  const _UninitializedWorkoutTrackingRemote();
+
+  Never _offline() => throw const WorkoutTrackingRemoteException(
+        kind: WorkoutSyncErrorKind.transient,
+        code: 'supabase_uninitialized',
+        message: 'Supabase client is not initialized.',
+      );
+
+  @override
+  Future<Map<String, dynamic>> startSession({
+    required String sessionId,
+    required String requestId,
+    required String workoutPlanId,
+    required String workoutDayId,
+    required DateTime startedAtUtc,
+    bool abandonStale = true,
+  }) async =>
+      _offline();
+
+  @override
+  Future<Map<String, dynamic>> logSet({
+    required String requestId,
+    required String setLogId,
+    required String sessionId,
+    required int setNumber,
+    required bool isCompleted,
+    String? exerciseLogId,
+    int? sortOrder,
+    int? actualRepetitions,
+    double? weightKg,
+  }) async =>
+      _offline();
+
+  @override
+  Future<Map<String, dynamic>> finishSession({
+    required String requestId,
+    required String sessionId,
+    required String finalStatus,
+    required DateTime endedAtUtc,
+  }) async =>
+      _offline();
+}
+
+final workoutTrackingRemoteProvider = Provider<WorkoutTrackingRemote>((ref) {
+  try {
+    return SupabaseWorkoutTrackingRemote(ref.watch(supabaseClientProvider));
+  } catch (_) {
+    return const _UninitializedWorkoutTrackingRemote();
+  }
+});

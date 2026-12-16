@@ -550,9 +550,51 @@ class WorkoutSyncService {
   }
 }
 
-final workoutSyncOutboxStoreProvider = Provider<WorkoutSyncOutboxStore>(
-  (ref) => HiveWorkoutSyncOutboxStore(Hive.box<String>(AppConstants.authBox)),
-);
+/// In-memory fallback outbox store used only when Hive is not open (e.g.
+/// isolated widget tests without full app bootstrap).
+class InMemoryWorkoutSyncOutboxStore implements WorkoutSyncOutboxStore {
+  final Map<String, List<WorkoutOutboxEntry>> _queues = {};
+  final Map<String, Map<String, double>> _weights = {};
+
+  @override
+  Future<List<WorkoutOutboxEntry>> loadQueue(String traineeId) async =>
+      List<WorkoutOutboxEntry>.from(_queues[traineeId] ?? const []);
+
+  @override
+  Future<void> saveQueue(
+    String traineeId,
+    List<WorkoutOutboxEntry> entries,
+  ) async {
+    if (entries.isEmpty) {
+      _queues.remove(traineeId);
+    } else {
+      _queues[traineeId] = List<WorkoutOutboxEntry>.from(entries);
+    }
+  }
+
+  @override
+  Future<Map<String, double>> loadLastWeights(String traineeId) async =>
+      Map<String, double>.from(_weights[traineeId] ?? const {});
+
+  @override
+  Future<void> saveLastWeight(
+    String traineeId,
+    String exerciseId,
+    double weightKg,
+  ) async {
+    final trimmedId = exerciseId.trim();
+    if (trimmedId.isEmpty || weightKg < 0 || weightKg > 1500) return;
+    final current = _weights.putIfAbsent(traineeId, () => {});
+    current[trimmedId] = double.parse(weightKg.toStringAsFixed(2));
+  }
+}
+
+final workoutSyncOutboxStoreProvider = Provider<WorkoutSyncOutboxStore>((ref) {
+  if (Hive.isBoxOpen(AppConstants.authBox)) {
+    return HiveWorkoutSyncOutboxStore(Hive.box<String>(AppConstants.authBox));
+  }
+  return InMemoryWorkoutSyncOutboxStore();
+});
 
 final workoutSyncServiceProvider = Provider<WorkoutSyncService>(
   (ref) => WorkoutSyncService(

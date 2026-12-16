@@ -1,4 +1,7 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'package:gym_genie/core/services/supabase_client_provider.dart';
 
 class TrainerPlanFailure implements Exception {
   const TrainerPlanFailure(this.message);
@@ -205,10 +208,80 @@ class TrainerPlanService {
     }
     final rows = await client
         .from('profiles')
-        .select('id,full_name,email,is_active')
+        .select('id,full_name,email,avatar_url,is_active')
         .inFilter('id', ids)
         .order('full_name');
     return List<Map<String, dynamic>>.from(rows);
+  }
+
+  /// Resolves a single assigned active trainee by ID (used when deep-linking
+  /// directly to `/trainer/trainees/:traineeId`). Returns `null` if the
+  /// trainee is not actively assigned to this trainer, is inactive, or does
+  /// not exist.
+  Future<Map<String, dynamic>?> assignedTraineeById(String traineeId) async {
+    final cleanId = traineeId.trim();
+    if (cleanId.isEmpty) return null;
+    final assignment = await client
+        .from('trainer_assignments')
+        .select('id')
+        .eq('trainer_id', _trainerId)
+        .eq('trainee_id', cleanId)
+        .eq('is_active', true)
+        .maybeSingle();
+    if (assignment == null) return null;
+
+    final profile = await client
+        .from('profiles')
+        .select('id,full_name,email,avatar_url,is_active')
+        .eq('id', cleanId)
+        .maybeSingle();
+    if (profile == null || profile['is_active'] != true) return null;
+    return Map<String, dynamic>.from(profile);
+  }
+
+  /// Fetches which listed trainees currently have at least one active workout
+  /// plan and/or active nutrition plan using exactly ONE batched query per
+  /// plan type (zero N+1 queries).
+  Future<({Set<String> workoutTraineeIds, Set<String> nutritionTraineeIds})>
+      activePlanTraineeIds(List<String> traineeIds) async {
+    final ids = traineeIds.where((id) => id.trim().isNotEmpty).toSet().toList();
+    if (ids.isEmpty) {
+      return (
+        workoutTraineeIds: const <String>{},
+        nutritionTraineeIds: const <String>{},
+      );
+    }
+
+    final results = await Future.wait<List<dynamic>>([
+      client
+          .from('workout_plans')
+          .select('trainee_id')
+          .eq('trainer_id', _trainerId)
+          .inFilter('trainee_id', ids)
+          .eq('is_active', true),
+      client
+          .from('diet_plans')
+          .select('trainee_id')
+          .eq('trainer_id', _trainerId)
+          .inFilter('trainee_id', ids)
+          .eq('is_active', true),
+    ]);
+
+    final workoutIds = results[0]
+        .whereType<Map>()
+        .map((row) => row['trainee_id'] as String?)
+        .whereType<String>()
+        .toSet();
+    final nutritionIds = results[1]
+        .whereType<Map>()
+        .map((row) => row['trainee_id'] as String?)
+        .whereType<String>()
+        .toSet();
+
+    return (
+      workoutTraineeIds: workoutIds,
+      nutritionTraineeIds: nutritionIds,
+    );
   }
 
   Future<List<Map<String, dynamic>>> workoutPlans(String traineeId) async {
@@ -779,3 +852,7 @@ class TrainerPlanService {
       ? null
       : '${value.year.toString().padLeft(4, '0')}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
 }
+
+final trainerPlanServiceProvider = Provider<TrainerPlanService>(
+  (ref) => TrainerPlanService(ref.watch(supabaseClientProvider)),
+);

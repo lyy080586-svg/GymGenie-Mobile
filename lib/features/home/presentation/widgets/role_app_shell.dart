@@ -34,11 +34,13 @@ class RoleAppShell extends ConsumerWidget {
   const RoleAppShell({
     required this.navigationShell,
     required this.tabs,
+    this.currentPath = '',
     super.key,
   });
 
   final StatefulNavigationShell navigationShell;
   final List<RoleTabSpec> tabs;
+  final String currentPath;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -57,20 +59,24 @@ class RoleAppShell extends ConsumerWidget {
         final currentIndex =
             navigationShell.currentIndex.clamp(0, tabs.length - 1);
         final currentTab = tabs[currentIndex];
+        final hideShellAppBar = currentPath == AppRoutes.trainerTrainees ||
+            currentPath.startsWith('${AppRoutes.trainerTrainees}/');
 
         return Scaffold(
-          appBar: AppBar(
-            title: Text(l10n.text(currentTab.labelKey)),
-            actions: [
-              IconButton(
-                tooltip: l10n.text('Settings'),
-                icon: const Icon(Icons.settings_outlined),
-                onPressed: () => context.navPush(AppRoutes.settings),
-              ),
-              SizedBox(width: context.tokens.spacingSm),
-            ],
-          ),
-          body: SafeArea(child: navigationShell),
+          appBar: hideShellAppBar
+              ? null
+              : AppBar(
+                  title: Text(l10n.text(currentTab.labelKey)),
+                  actions: [
+                    IconButton(
+                      tooltip: l10n.text('Settings'),
+                      icon: const Icon(Icons.settings_outlined),
+                      onPressed: () => context.navPush(AppRoutes.settings),
+                    ),
+                    SizedBox(width: context.tokens.spacingSm),
+                  ],
+                ),
+          body: SafeArea(top: !hideShellAppBar, child: navigationShell),
           bottomNavigationBar: NavigationBar(
             selectedIndex: currentIndex,
             onDestinationSelected: (index) => navigationShell.goBranch(
@@ -88,6 +94,40 @@ class RoleAppShell extends ConsumerWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// Root tab scaffold used by shell branches that push nested routes with their
+/// own [AppBar] (such as `/trainer/trainees` -> `/trainer/trainees/:traineeId`).
+/// Keeping the AppBar inside the branch's root route prevents the underlying
+/// list viewport from resizing when a child route is pushed or popped.
+class RoleBranchRootScaffold extends StatelessWidget {
+  const RoleBranchRootScaffold({
+    required this.titleKey,
+    required this.body,
+    super.key,
+  });
+
+  final String titleKey;
+  final Widget body;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(l10n.text(titleKey)),
+        actions: [
+          IconButton(
+            tooltip: l10n.text('Settings'),
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: () => context.navPush(AppRoutes.settings),
+          ),
+          SizedBox(width: context.tokens.spacingSm),
+        ],
+      ),
+      body: SafeArea(top: false, child: body),
     );
   }
 }

@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_genie/core/auth/auth_providers.dart';
 import 'package:gym_genie/core/theme/app_theme.dart';
 import 'package:gym_genie/features/trainee/data/guided_workout_local_store.dart';
+import 'package:gym_genie/features/trainee/data/workout_tracking_remote.dart';
 import 'package:gym_genie/features/trainee/domain/guided_workout/guided_workout_engine.dart';
 import 'package:gym_genie/features/trainee/domain/guided_workout/guided_workout_models.dart';
 import 'package:gym_genie/features/trainee/domain/workout_session_models.dart';
@@ -113,6 +114,7 @@ Widget _goldenApp({
     key: UniqueKey(),
     overrides: [
       authNotifierProvider.overrideWith((_) => _StaticAuthNotifier(user)),
+      workoutPersistenceEnabledProvider.overrideWithValue(false),
       guidedWorkoutLocalStoreProvider.overrideWithValue(store),
       guidedWorkoutClockProvider.overrideWithValue(() => now),
       restEndedFeedbackProvider.overrideWithValue(() async {}),

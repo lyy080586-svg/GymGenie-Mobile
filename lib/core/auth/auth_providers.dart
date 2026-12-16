@@ -18,12 +18,20 @@ import 'package:gym_genie/core/services/supabase_client_provider.dart';
 // ── Service Provider ────────────────────────────────────────────────────
 
 /// Provides the [AuthService] implementation.
-final authServiceProvider = Provider<AuthService>(
-  (ref) => AuthServiceImpl(
+final authServiceProvider = Provider<AuthService>((ref) {
+  final client = ref.watch(supabaseClientProvider);
+  return AuthServiceImpl(
     ref.watch(supabaseAuthProvider),
-    ref.watch(supabaseClientProvider).functions,
-  ),
-);
+    client.functions,
+    null,
+    null,
+    null,
+    AuthServiceImpl.defaultRequestTimeout,
+    () async {
+      await client.rpc('clear_my_must_change_password');
+    },
+  );
+});
 
 // ── Auth State Stream ───────────────────────────────────────────────────
 
@@ -201,6 +209,22 @@ class AuthNotifier extends StateNotifier<AppAuthState> {
     required String newPassword,
   }) async {
     final result = await _authService.updatePassword(
+      newPassword: newPassword,
+    );
+    if (result is ApiSuccess<void>) {
+      _syncCurrentSession(clearPasswordRecovery: true);
+    }
+    return result;
+  }
+
+  /// Retry only Step 2 (session refresh + clearing `must_change_password` flag)
+  /// after the password itself was already updated.
+  Future<ApiResponse<void>> completeMandatoryFlagClear({
+    String? email,
+    String? newPassword,
+  }) async {
+    final result = await _authService.completeMandatoryFlagClear(
+      email: email,
       newPassword: newPassword,
     );
     if (result is ApiSuccess<void>) {

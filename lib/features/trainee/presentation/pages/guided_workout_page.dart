@@ -56,13 +56,19 @@ class _GuidedWorkoutPageState extends ConsumerState<GuidedWorkoutPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && mounted) {
-      unawaited(
-        ref
-            .read(guidedWorkoutControllerProvider(_launchKey).notifier)
-            .onAppResumed(),
-      );
-      setState(() {});
+    if (!mounted) return;
+    final notifier =
+        ref.read(guidedWorkoutControllerProvider(_launchKey).notifier);
+    switch (state) {
+      case AppLifecycleState.resumed:
+        unawaited(notifier.onAppResumed());
+        setState(() {});
+      case AppLifecycleState.paused:
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.hidden:
+        unawaited(notifier.onAppBackgrounded());
+      case AppLifecycleState.detached:
+        unawaited(notifier.onAppDetached());
     }
   }
 
@@ -89,6 +95,32 @@ class _GuidedWorkoutPageState extends ConsumerState<GuidedWorkoutPage>
     }
 
     final l10n = context.l10n;
+    if (view.persistenceEnabled) {
+      final hasProgress =
+          workout.completedSetCount > 0 || workout.hasServerSessionStarted;
+      final confirm = await GgConfirmDialog.show(
+        context: context,
+        title: l10n.text('End workout?'),
+        message: l10n.text(
+          hasProgress
+              ? 'Your completed sets will be saved as an incomplete workout.'
+              : 'No sets were completed yet. Leave without saving?',
+        ),
+        confirmLabel: l10n.text(hasProgress ? 'End workout' : 'Leave'),
+        cancelLabel: l10n.text('Stay'),
+        isDestructive: hasProgress,
+      );
+      if (confirm && mounted) {
+        final shouldPop = await ref
+            .read(guidedWorkoutControllerProvider(_launchKey).notifier)
+            .endWorkout();
+        if (shouldPop && mounted) {
+          Navigator.of(context).pop();
+        }
+      }
+      return;
+    }
+
     final leave = await GgConfirmDialog.show(
       context: context,
       title: l10n.text('Leave workout?'),
@@ -105,20 +137,31 @@ class _GuidedWorkoutPageState extends ConsumerState<GuidedWorkoutPage>
 
   Future<void> _confirmEndWorkout() async {
     final l10n = context.l10n;
+    final view = ref.read(guidedWorkoutControllerProvider(_launchKey));
+    final workout = view.workout;
+    final hasProgress = workout != null &&
+        (workout.completedSetCount > 0 || workout.hasServerSessionStarted);
     final end = await GgConfirmDialog.show(
       context: context,
       title: l10n.text('End workout?'),
       message: l10n.text(
-        'Your current workout will finish now and show a summary.',
+        view.persistenceEnabled
+            ? (hasProgress
+                ? 'Your completed sets will be saved as an incomplete workout.'
+                : 'No sets were completed yet. Leave without saving?')
+            : 'Your current workout will finish now and show a summary.',
       ),
       confirmLabel: l10n.text('End workout'),
       cancelLabel: l10n.text('Cancel'),
       isDestructive: true,
     );
     if (end && mounted) {
-      await ref
+      final shouldPop = await ref
           .read(guidedWorkoutControllerProvider(_launchKey).notifier)
           .endWorkout();
+      if (shouldPop && mounted) {
+        Navigator.of(context).pop();
+      }
     }
   }
 
@@ -297,6 +340,7 @@ class _GuidedWorkoutPageState extends ConsumerState<GuidedWorkoutPage>
 
       case GuidedWorkoutViewStatus.resumePrompt:
         final pending = view.pendingResume!;
+        final isRecovered = pending.recoveredFromKill;
         return Center(
           child: SingleChildScrollView(
             padding: EdgeInsetsDirectional.all(tokens.spacingMd),
@@ -309,13 +353,19 @@ class _GuidedWorkoutPageState extends ConsumerState<GuidedWorkoutPage>
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      l10n.text('Resume unfinished workout'),
+                      l10n.text(
+                        isRecovered
+                            ? 'Previous workout saved'
+                            : 'Resume unfinished workout',
+                      ),
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                     SizedBox(height: tokens.spacingXs),
                     Text(
                       l10n.text(
-                        'You have an unfinished workout from earlier today.',
+                        isRecovered
+                            ? 'Your unfinished workout was saved as incomplete. Ready to start a new session?'
+                            : 'You have an unfinished workout from earlier today.',
                       ),
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                             color: tokens.onSurfaceMuted,
@@ -325,23 +375,43 @@ class _GuidedWorkoutPageState extends ConsumerState<GuidedWorkoutPage>
                     GgStatusChip(
                       label:
                           '${pending.dayName.isNotEmpty ? pending.dayName : pending.planName} · ${l10n.setsProgress(pending.completedSetCount, pending.totalSets)}',
-                      tone: GgStatusTone.info,
+                      tone: isRecovered
+                          ? GgStatusTone.warning
+                          : GgStatusTone.info,
                     ),
                     SizedBox(height: tokens.spacingLg),
-                    GgButton(
-                      label: l10n.text('Resume unfinished workout'),
-                      minHeight: 56,
-                      expand: true,
-                      onPressed: controller.resumePending,
-                    ),
-                    SizedBox(height: tokens.spacingSm),
-                    GgButton(
-                      label: l10n.text('Start new workout'),
-                      variant: GgButtonVariant.outlined,
-                      minHeight: 56,
-                      expand: true,
-                      onPressed: _confirmDiscardAndStartNew,
-                    ),
+                    if (isRecovered) ...[
+                      GgButton(
+                        key: const ValueKey('guided-recovery-start-fresh-button'),
+                        label: l10n.text('Start new workout'),
+                        minHeight: 56,
+                        expand: true,
+                        onPressed: controller.startFreshAfterRecovery,
+                      ),
+                      SizedBox(height: tokens.spacingSm),
+                      GgButton(
+                        label: l10n.text('Back'),
+                        variant: GgButtonVariant.outlined,
+                        minHeight: 56,
+                        expand: true,
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                    ] else ...[
+                      GgButton(
+                        label: l10n.text('Resume unfinished workout'),
+                        minHeight: 56,
+                        expand: true,
+                        onPressed: controller.resumePending,
+                      ),
+                      SizedBox(height: tokens.spacingSm),
+                      GgButton(
+                        label: l10n.text('Start new workout'),
+                        variant: GgButtonVariant.outlined,
+                        minHeight: 56,
+                        expand: true,
+                        onPressed: _confirmDiscardAndStartNew,
+                      ),
+                    ],
                   ],
                 ),
               ),

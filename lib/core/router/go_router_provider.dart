@@ -8,16 +8,22 @@ import 'package:gym_genie/core/router/app_router.dart';
 import 'package:gym_genie/features/auth/presentation/pages/forgot_password_page.dart';
 import 'package:gym_genie/features/auth/presentation/pages/login_page.dart';
 import 'package:gym_genie/features/auth/presentation/pages/reset_password_page.dart';
+import 'package:gym_genie/features/chat/domain/chat_models.dart';
+import 'package:gym_genie/features/chat/presentation/pages/chat_conversation_page.dart';
 import 'package:gym_genie/features/chat/presentation/pages/chat_page.dart';
 import 'package:gym_genie/features/exercises/presentation/pages/exercise_detail_page.dart';
 import 'package:gym_genie/features/exercises/presentation/pages/exercise_list_page.dart';
 import 'package:gym_genie/features/home/presentation/widgets/role_app_shell.dart';
 import 'package:gym_genie/features/owner/presentation/pages/owner_overview_page.dart';
 import 'package:gym_genie/features/people/presentation/pages/people_page.dart';
+import 'package:gym_genie/features/settings/presentation/pages/edit_personal_data_page.dart';
 import 'package:gym_genie/features/settings/presentation/pages/settings_page.dart';
 import 'package:gym_genie/features/splash/presentation/pages/splash_page.dart';
 import 'package:gym_genie/features/trainee/presentation/pages/trainee_foundation_page.dart';
+import 'package:gym_genie/features/trainee/presentation/pages/trainee_progress_page.dart';
+import 'package:gym_genie/features/trainer/presentation/pages/trainer_performance_page.dart';
 import 'package:gym_genie/features/trainer/presentation/pages/trainer_plans_page.dart';
+import 'package:gym_genie/features/trainer/presentation/pages/trainer_progress_photos_page.dart';
 import 'package:gym_genie/features/trainer/presentation/pages/trainer_today_page.dart';
 import 'package:gym_genie/l10n/app_localizations.dart';
 
@@ -94,9 +100,9 @@ const List<RoleTabSpec> trainerTabs = [
     selectedIcon: Icons.groups_rounded,
   ),
   RoleTabSpec(
-    labelKey: 'Plans',
-    icon: Icons.assignment_outlined,
-    selectedIcon: Icons.assignment_rounded,
+    labelKey: 'Reports',
+    icon: Icons.bar_chart_outlined,
+    selectedIcon: Icons.bar_chart_rounded,
   ),
   RoleTabSpec(
     labelKey: 'Chat',
@@ -208,7 +214,13 @@ GoRouter createAppGoRouter({
       if (location.startsWith('/trainer') && role != 'trainer') {
         return roleHome;
       }
+      if (location == AppRoutes.trainerPlans) {
+        return AppRoutes.trainerTrainees;
+      }
       if (location.startsWith('/trainee') && role != 'trainee') {
+        return roleHome;
+      }
+      if (location == AppRoutes.editPersonalData && role != 'trainee') {
         return roleHome;
       }
 
@@ -252,6 +264,40 @@ GoRouter createAppGoRouter({
         builder: (_, __) => const SettingsPage(),
       ),
       GoRoute(
+        path: AppRoutes.editPersonalData,
+        builder: (_, __) => const EditPersonalDataPage(),
+      ),
+      GoRoute(
+        path: AppRoutes.ownerChatDetail,
+        builder: (_, state) => ChatConversationPage(
+          role: 'owner',
+          conversationId: state.pathParameters['conversationId'] ?? '',
+          initialConversation: state.extra is ChatConversation
+              ? state.extra as ChatConversation
+              : null,
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.trainerChatDetail,
+        builder: (_, state) => ChatConversationPage(
+          role: 'trainer',
+          conversationId: state.pathParameters['conversationId'] ?? '',
+          initialConversation: state.extra is ChatConversation
+              ? state.extra as ChatConversation
+              : null,
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.traineeChatDetail,
+        builder: (_, state) => ChatConversationPage(
+          role: 'trainee',
+          conversationId: state.pathParameters['conversationId'] ?? '',
+          initialConversation: state.extra is ChatConversation
+              ? state.extra as ChatConversation
+              : null,
+        ),
+      ),
+      GoRoute(
         path: AppRoutes.exerciseList,
         builder: (_, state) => ExerciseListPage(
           muscleGroup: state.extra as String?,
@@ -277,6 +323,7 @@ GoRouter createAppGoRouter({
         builder: (context, state, navigationShell) => RoleAppShell(
           navigationShell: navigationShell,
           tabs: ownerTabs,
+          currentPath: state.uri.path,
         ),
         branches: [
           StatefulShellBranch(
@@ -338,11 +385,16 @@ GoRouter createAppGoRouter({
         ],
       ),
 
-      // ── Trainer Stateful Shell (4 tabs: Today, Trainees, Plans, Chat)
+      GoRoute(
+        path: AppRoutes.trainerPlans,
+        redirect: (_, __) => AppRoutes.trainerTrainees,
+      ),
+      // ── Trainer Stateful Shell (4 tabs: Today, Trainees, Reports, Chat)
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) => RoleAppShell(
           navigationShell: navigationShell,
           tabs: trainerTabs,
+          currentPath: state.uri.path,
         ),
         branches: [
           StatefulShellBranch(
@@ -358,7 +410,6 @@ GoRouter createAppGoRouter({
                       displayName: displayName,
                       onOpenTrainees: () =>
                           context.go(AppRoutes.trainerTrainees),
-                      onOpenPlans: () => context.go(AppRoutes.trainerPlans),
                       onOpenChat: () => context.go(AppRoutes.trainerChat),
                     );
                   },
@@ -370,18 +421,41 @@ GoRouter createAppGoRouter({
             routes: [
               GoRoute(
                 path: AppRoutes.trainerTrainees,
-                builder: (_, __) => const PeoplePage(
-                  viewerRole: 'trainer',
-                  personRole: 'trainee',
+                builder: (_, __) => const RoleBranchRootScaffold(
+                  titleKey: 'Trainees',
+                  body: PeoplePage(
+                    viewerRole: 'trainer',
+                    personRole: 'trainee',
+                  ),
                 ),
+                routes: [
+                  GoRoute(
+                    path: ':traineeId',
+                    builder: (_, state) {
+                      final traineeId = Uri.decodeComponent(
+                        state.pathParameters['traineeId'] ?? '',
+                      );
+                      final extra = state.extra;
+                      return TrainerTraineeRoutePage(
+                        traineeId: traineeId,
+                        initialTrainee:
+                            extra is Map<String, dynamic> ? extra : null,
+                      );
+                    },
+                  ),
+                ],
               ),
             ],
           ),
           StatefulShellBranch(
             routes: [
               GoRoute(
-                path: AppRoutes.trainerPlans,
-                builder: (_, __) => const TrainerPlansPage(),
+                path: AppRoutes.trainerReports,
+                builder: (_, __) => const TrainerPerformancePage(),
+              ),
+              GoRoute(
+                path: AppRoutes.trainerProgressPhotos,
+                builder: (_, __) => const TrainerProgressPhotosPage(),
               ),
             ],
           ),
@@ -401,6 +475,7 @@ GoRouter createAppGoRouter({
         builder: (context, state, navigationShell) => RoleAppShell(
           navigationShell: navigationShell,
           tabs: traineeTabs,
+          currentPath: state.uri.path,
         ),
         branches: [
           StatefulShellBranch(
@@ -431,7 +506,7 @@ GoRouter createAppGoRouter({
             routes: [
               GoRoute(
                 path: AppRoutes.traineeProgress,
-                builder: (_, __) => const TraineeProgressPlaceholderTab(),
+                builder: (_, __) => const TraineeProgressPage(),
               ),
             ],
           ),

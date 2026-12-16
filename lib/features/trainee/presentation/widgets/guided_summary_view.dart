@@ -295,7 +295,11 @@ class GuidedSummaryView extends StatelessWidget {
       border: tokens.success.withValues(alpha: 0.35),
       foreground: tokens.onSuccessContainer,
       icon: Icons.cloud_done_outlined,
-      message: l10n.text('Workout saved to your history.'),
+      message: l10n.text(
+        workout.endedEarly
+            ? 'Partial workout saved to your history.'
+            : 'Workout saved to your history.',
+      ),
       textStyle: textTheme.bodyMedium,
     );
   }

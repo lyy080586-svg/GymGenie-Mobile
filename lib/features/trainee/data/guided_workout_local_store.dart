@@ -69,9 +69,31 @@ class LocalOnlyGuidedWorkoutResultSink implements GuidedWorkoutResultSink {
       GuidedWorkoutSaveOutcome.notSavedBackendUnavailable;
 }
 
-final guidedWorkoutLocalStoreProvider = Provider<GuidedWorkoutLocalStore>(
-  (ref) => HiveGuidedWorkoutLocalStore(Hive.box<String>(AppConstants.authBox)),
-);
+class InMemoryGuidedWorkoutLocalStore implements GuidedWorkoutLocalStore {
+  final Map<String, GuidedWorkoutState> _store = {};
+
+  @override
+  Future<GuidedWorkoutState?> load(String traineeId) async => _store[traineeId];
+
+  @override
+  Future<void> save(String traineeId, GuidedWorkoutState state) async {
+    _store[traineeId] = state;
+  }
+
+  @override
+  Future<void> clear(String traineeId) async {
+    _store.remove(traineeId);
+  }
+}
+
+final guidedWorkoutLocalStoreProvider = Provider<GuidedWorkoutLocalStore>((
+  ref,
+) {
+  if (Hive.isBoxOpen(AppConstants.authBox)) {
+    return HiveGuidedWorkoutLocalStore(Hive.box<String>(AppConstants.authBox));
+  }
+  return InMemoryGuidedWorkoutLocalStore();
+});
 
 final guidedWorkoutResultSinkProvider = Provider<GuidedWorkoutResultSink>(
   (ref) => const LocalOnlyGuidedWorkoutResultSink(),

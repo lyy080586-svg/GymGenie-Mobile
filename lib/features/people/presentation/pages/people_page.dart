@@ -1,13 +1,18 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:gym_genie/core/router/app_router.dart';
 import 'package:gym_genie/core/services/supabase_client_provider.dart';
 import 'package:gym_genie/core/theme/app_theme.dart';
 import 'package:gym_genie/core/widgets/user_avatar.dart';
 import 'package:gym_genie/features/people/data/account_status_service.dart';
 import 'package:gym_genie/features/owner/presentation/pages/trainee_details_page.dart';
 import 'package:gym_genie/features/owner/data/owner_management_service.dart';
+import 'package:gym_genie/features/trainer/data/trainer_plan_service.dart';
 import 'package:gym_genie/features/trainer/presentation/pages/trainer_plans_page.dart';
 import 'package:gym_genie/l10n/app_localizations.dart';
 
@@ -15,11 +20,13 @@ class PeoplePage extends ConsumerStatefulWidget {
   const PeoplePage({
     required this.viewerRole,
     required this.personRole,
+    this.searchDebounceDuration = const Duration(milliseconds: 250),
     super.key,
   });
 
   final String viewerRole;
   final String personRole;
+  final Duration searchDebounceDuration;
 
   @override
   ConsumerState<PeoplePage> createState() => _PeoplePageState();
@@ -27,6 +34,8 @@ class PeoplePage extends ConsumerStatefulWidget {
 
 class _PeoplePageState extends ConsumerState<PeoplePage> {
   final _searchController = TextEditingController();
+  final _scrollController = ScrollController();
+  Timer? _searchDebounce;
   late Future<List<Map<String, dynamic>>> _peopleFuture;
   String _query = '';
   String _statusFilter = 'all';
@@ -41,8 +50,29 @@ class _PeoplePageState extends ConsumerState<PeoplePage> {
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchController.dispose();
+    _scrollController.dispose();
     super.dispose();
+  }
+
+  void _onSearchChanged(String value) {
+    _searchDebounce?.cancel();
+    final normalized = value.trim().toLowerCase();
+    if (widget.searchDebounceDuration <= Duration.zero) {
+      setState(() => _query = normalized);
+      return;
+    }
+    _searchDebounce = Timer(widget.searchDebounceDuration, () {
+      if (!mounted) return;
+      setState(() => _query = normalized);
+    });
+  }
+
+  void _clearSearch() {
+    _searchDebounce?.cancel();
+    _searchController.clear();
+    setState(() => _query = '');
   }
 
   Future<List<Map<String, dynamic>>> _loadPeople() async {
@@ -71,7 +101,33 @@ class _PeoplePageState extends ConsumerState<PeoplePage> {
           .inFilter('id', ids)
           .order('full_name')
           .range(0, 49);
-      return List<Map<String, dynamic>>.from(rows);
+      final people = List<Map<String, dynamic>>.from(rows);
+
+      // Optional batched active-plan badges: exactly one query per plan type
+      // for all listed trainees (zero N+1).
+      final listedIds = people
+          .map((row) => row['id'] as String?)
+          .whereType<String>()
+          .toList(growable: false);
+      if (listedIds.isNotEmpty) {
+        try {
+          final planFlags = await ref
+              .read(trainerPlanServiceProvider)
+              .activePlanTraineeIds(listedIds);
+          for (final person in people) {
+            final id = person['id'] as String?;
+            if (id == null) continue;
+            person['has_active_workout_plan'] =
+                planFlags.workoutTraineeIds.contains(id);
+            person['has_active_nutrition_plan'] =
+                planFlags.nutritionTraineeIds.contains(id);
+          }
+        } catch (_) {
+          // Non-critical indicator; keep the trainees list functional.
+        }
+      }
+
+      return people;
     }
 
     if (widget.viewerRole != 'owner') {
@@ -408,12 +464,22 @@ class _PeoplePageState extends ConsumerState<PeoplePage> {
                 children: [
                   Expanded(
                     child: TextField(
+                      key: ValueKey(
+                        'people-search-${widget.viewerRole}-${widget.personRole}',
+                      ),
                       controller: _searchController,
-                      onChanged: (value) =>
-                          setState(() => _query = value.trim().toLowerCase()),
+                      onChanged: _onSearchChanged,
                       decoration: InputDecoration(
                         prefixIcon: const Icon(Icons.search),
                         hintText: context.l10n.text('Search by name or email'),
+                        suffixIcon: _searchController.text.isNotEmpty ||
+                                _query.isNotEmpty
+                            ? IconButton(
+                                tooltip: context.l10n.text('Clear'),
+                                icon: const Icon(Icons.close_rounded),
+                                onPressed: _clearSearch,
+                              )
+                            : null,
                       ),
                     ),
                   ),
@@ -520,12 +586,20 @@ class _PeoplePageState extends ConsumerState<PeoplePage> {
               return RefreshIndicator(
                 onRefresh: _reload,
                 child: ListView.separated(
+                  key: PageStorageKey<String>(
+                    'people-list-${widget.viewerRole}-${widget.personRole}',
+                  ),
+                  controller: _scrollController,
                   padding: const EdgeInsets.all(AppTheme.spacingMd),
                   itemCount: people.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 8),
                   itemBuilder: (context, index) {
                     final person = people[index];
                     final isActive = person['is_active'] == true;
+                    final hasActiveWorkout =
+                        person['has_active_workout_plan'] == true;
+                    final hasActiveNutrition =
+                        person['has_active_nutrition_plan'] == true;
                     final name =
                         person['full_name'] as String? ?? 'GymGenie member';
                     final email = person['email'] as String? ?? '';
@@ -534,19 +608,60 @@ class _PeoplePageState extends ConsumerState<PeoplePage> {
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 840),
                         child: Card(
-                      child: ListTile(
-                        leading: UserAvatar(
-                          name: name,
-                          imageUrl: person['avatar_url'] as String?,
-                          radius: 20,
-                          backgroundColor:
-                              context.tokens.primary.withValues(alpha: .12),
-                          foregroundColor: context.tokens.primary,
-                        ),
-                        title: Text(name,
-                            maxLines: 1, overflow: TextOverflow.ellipsis),
-                        subtitle: Text(email,
-                            maxLines: 1, overflow: TextOverflow.ellipsis),
+                          child: ListTile(
+                            leading: UserAvatar(
+                              name: name,
+                              imageUrl: person['avatar_url'] as String?,
+                              radius: 20,
+                              backgroundColor: context.tokens.primary
+                                  .withValues(alpha: .12),
+                              foregroundColor: context.tokens.primary,
+                            ),
+                            title: Text(name,
+                                maxLines: 1, overflow: TextOverflow.ellipsis),
+                            subtitle: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (email.isNotEmpty)
+                                  Text(
+                                    email,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                if (widget.viewerRole == 'trainer' &&
+                                    (hasActiveWorkout ||
+                                        hasActiveNutrition)) ...[
+                                  const SizedBox(height: 4),
+                                  Wrap(
+                                    spacing: 6,
+                                    runSpacing: 4,
+                                    children: [
+                                      if (hasActiveWorkout)
+                                        _PlanPresenceBadge(
+                                          icon: Icons.fitness_center_rounded,
+                                          label: context.l10n
+                                              .text('Active workout'),
+                                          backgroundColor:
+                                              context.tokens.primaryContainer,
+                                          foregroundColor:
+                                              context.tokens.onPrimaryContainer,
+                                        ),
+                                      if (hasActiveNutrition)
+                                        _PlanPresenceBadge(
+                                          icon: Icons.restaurant_rounded,
+                                          label: context.l10n
+                                              .text('Active nutrition'),
+                                          backgroundColor:
+                                              context.tokens.successContainer,
+                                          foregroundColor:
+                                              context.tokens.onSuccessContainer,
+                                        ),
+                                    ],
+                                  ),
+                                ],
+                              ],
+                            ),
                         trailing: Wrap(
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
@@ -620,21 +735,39 @@ class _PeoplePageState extends ConsumerState<PeoplePage> {
                                 ? () => _editTrainer(person['id'] as String)
                                 : widget.viewerRole == 'trainer' &&
                                         widget.personRole == 'trainee'
-                                    ? () => Navigator.of(
-                                          context,
-                                          rootNavigator: true,
-                                        ).push<void>(
-                                          MaterialPageRoute(
-                                            builder: (_) =>
-                                                TrainerPlansForTraineePage(
-                                              trainee: person,
+                                    ? () {
+                                        final traineeId =
+                                            person['id'] as String?;
+                                        if (traineeId == null ||
+                                            traineeId.isEmpty) {
+                                          return;
+                                        }
+                                        final router =
+                                            GoRouter.maybeOf(context);
+                                        if (router != null) {
+                                          router.push(
+                                            AppRoutes.trainerTraineeDetailPath(
+                                              traineeId,
                                             ),
-                                          ),
-                                        )
+                                            extra: person,
+                                          );
+                                        } else {
+                                          Navigator.of(context).push<void>(
+                                            MaterialPageRoute(
+                                              builder: (_) =>
+                                                  TrainerTraineeRoutePage(
+                                                traineeId: traineeId,
+                                                initialTrainee: person,
+                                                showSettingsAction: false,
+                                              ),
+                                            ),
+                                          );
+                                        }
+                                      }
                                     : null,
+                          ),
+                        ),
                       ),
-                    ),
-                    ),
                     );
                   },
                 ),
@@ -643,6 +776,45 @@ class _PeoplePageState extends ConsumerState<PeoplePage> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _PlanPresenceBadge extends StatelessWidget {
+  const _PlanPresenceBadge({
+    required this.icon,
+    required this.label,
+    required this.backgroundColor,
+    required this.foregroundColor,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color backgroundColor;
+  final Color foregroundColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: backgroundColor,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 12, color: foregroundColor),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: foregroundColor,
+                  fontWeight: FontWeight.w600,
+                ),
+          ),
+        ],
+      ),
     );
   }
 }

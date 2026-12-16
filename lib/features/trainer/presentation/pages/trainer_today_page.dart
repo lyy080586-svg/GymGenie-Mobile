@@ -3,10 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import 'package:gym_genie/core/design_system/design_system.dart';
+import 'package:gym_genie/core/router/app_router.dart';
 import 'package:gym_genie/core/services/supabase_client_provider.dart';
 import 'package:gym_genie/core/theme/app_theme.dart';
 import 'package:gym_genie/features/trainer/data/trainer_plan_service.dart';
-import 'package:gym_genie/features/trainer/presentation/pages/trainer_plans_page.dart';
 import 'package:gym_genie/l10n/app_localizations.dart';
 
 /// Read-only data source for the trainer's Today screen.
@@ -39,14 +39,12 @@ class TrainerTodayPage extends ConsumerStatefulWidget {
     required this.displayName,
     super.key,
     this.onOpenTrainees,
-    this.onOpenPlans,
     this.onOpenChat,
     this.nowOverride,
   });
 
   final String displayName;
   final VoidCallback? onOpenTrainees;
-  final VoidCallback? onOpenPlans;
   final VoidCallback? onOpenChat;
   final DateTime? nowOverride;
 
@@ -159,7 +157,7 @@ class _TrainerTodayPageState extends ConsumerState<TrainerTodayPage> {
                           label: l10n.text('Build or update plan'),
                           icon: Icons.assignment_outlined,
                           expand: true,
-                          onPressed: widget.onOpenPlans,
+                          onPressed: widget.onOpenTrainees,
                         ),
                       ],
                     ),
@@ -236,16 +234,17 @@ class _TrainerTodayPageState extends ConsumerState<TrainerTodayPage> {
                             _TraineePreviewRow(
                               trainee: previewTrainees[i],
                               showDivider: i < previewTrainees.length - 1,
-                              onTap: () => Navigator.of(
-                                context,
-                                rootNavigator: true,
-                              ).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => TrainerPlansForTraineePage(
-                                    trainee: previewTrainees[i],
-                                  ),
-                                ),
-                              ),
+                              onTap: () {
+                                final traineeId =
+                                    previewTrainees[i]['id'] as String?;
+                                if (traineeId == null || traineeId.isEmpty) {
+                                  return;
+                                }
+                                context.navGo(
+                                  AppRoutes.trainerTraineeDetailPath(traineeId),
+                                  extra: previewTrainees[i],
+                                );
+                              },
                             ),
                         ],
                       ),

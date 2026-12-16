@@ -139,23 +139,30 @@ void main() {
 
   testWidgets('nutrition screen displays meals and foods in saved order',
       (tester) async {
+    tester.view.physicalSize = const Size(430, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
     final reader = _FakeReader()..nutritionRequest = () async => [nutrition()];
     await tester.pumpWidget(_app(reader, section: 2));
     await tester.pumpAndSettle();
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Balanced plan'));
-    await tester.pumpAndSettle();
+    expect(find.text('Balanced plan'), findsOneWidget);
     expect(find.text('Breakfast'), findsOneWidget);
     expect(find.text('Lunch'), findsOneWidget);
     expect(tester.getTopLeft(find.text('Breakfast')).dy,
         lessThan(tester.getTopLeft(find.text('Lunch')).dy));
-    await tester.tap(find.text('Breakfast'));
-    await tester.pumpAndSettle();
+    // Meals are expanded by default so foods are visible at a glance in saved order.
     expect(find.text('Oats'), findsOneWidget);
     expect(find.text('Banana'), findsOneWidget);
     expect(tester.getTopLeft(find.text('Oats')).dy,
         lessThan(tester.getTopLeft(find.text('Banana')).dy));
-    expect(find.text('Nutrition totals incomplete'), findsNWidgets(2));
+    // Single subtle incomplete-data note on day summary, and subtle inline hint on empty meal.
+    expect(find.byKey(const ValueKey('nutrition-day-incomplete-hint')),
+        findsOneWidget);
+    expect(find.text('No foods added to this meal yet'), findsOneWidget);
   });
 
   testWidgets('error state offers retry and reloads plans', (tester) async {
@@ -252,6 +259,9 @@ class _ImmediateL10nDelegate extends LocalizationsDelegate<AppLocalizations> {
     'Protein': 'Protein',
     'Carbohydrates': 'Carbohydrates',
     'Nutrition totals incomplete': 'Nutrition totals incomplete',
+    'Some nutrition values are incomplete':
+        'Some nutrition values are incomplete',
+    'No foods added to this meal yet': 'No foods added to this meal yet',
     'weekly': 'weekly',
   };
   static const _arabic = <String, String>{

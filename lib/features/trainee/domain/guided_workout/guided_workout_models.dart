@@ -183,6 +183,8 @@ class GuidedWorkoutState {
     this.endedAtUtc,
     this.sessionId,
     this.isFinalized = false,
+    this.hasServerSessionStarted = false,
+    this.recoveredFromKill = false,
   });
 
   final String planId;
@@ -215,6 +217,19 @@ class GuidedWorkoutState {
   /// True once the trainee has finalized/saved the session (`finish_workout_session`).
   /// Once finalized, Undo and further set edits are permanently locked out.
   final bool isFinalized;
+
+  /// True once `start_workout_session` has been enqueued (on the first completed
+  /// set) so 0-set workouts never create empty server rows.
+  final bool hasServerSessionStarted;
+
+  /// True when an interrupted `in_progress` session was auto-abandoned on app
+  /// relaunch so the workout screen can show a recovery summary and offer to
+  /// start fresh.
+  final bool recoveredFromKill;
+
+  /// Timestamp of the last completed set, or `null` when 0 sets were completed.
+  DateTime? get lastCompletedSetAtUtc =>
+      log.isEmpty ? null : log.last.completedAtUtc;
 
   /// Indices of exercises that have at least 1 prescribed set.
   List<int> get runnableIndices => [
@@ -275,6 +290,8 @@ class GuidedWorkoutState {
     bool clearEndedAt = false,
     String? sessionId,
     bool? isFinalized,
+    bool? hasServerSessionStarted,
+    bool? recoveredFromKill,
   }) {
     return GuidedWorkoutState(
       planId: planId,
@@ -295,6 +312,9 @@ class GuidedWorkoutState {
       endedAtUtc: clearEndedAt ? null : (endedAtUtc ?? this.endedAtUtc),
       sessionId: sessionId ?? this.sessionId,
       isFinalized: isFinalized ?? this.isFinalized,
+      hasServerSessionStarted:
+          hasServerSessionStarted ?? this.hasServerSessionStarted,
+      recoveredFromKill: recoveredFromKill ?? this.recoveredFromKill,
     );
   }
 
@@ -317,6 +337,8 @@ class GuidedWorkoutState {
         'endedAtUtc': endedAtUtc?.toUtc().toIso8601String(),
         if (sessionId != null) 'sessionId': sessionId,
         'isFinalized': isFinalized,
+        'hasServerSessionStarted': hasServerSessionStarted,
+        'recoveredFromKill': recoveredFromKill,
       };
 
   String encode() => jsonEncode(toJson());
@@ -420,6 +442,8 @@ class GuidedWorkoutState {
       endedAtUtc: endedAt,
       sessionId: json['sessionId'] as String?,
       isFinalized: json['isFinalized'] == true,
+      hasServerSessionStarted: json['hasServerSessionStarted'] == true,
+      recoveredFromKill: json['recoveredFromKill'] == true,
     );
   }
 }

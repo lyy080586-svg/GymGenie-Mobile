@@ -342,7 +342,6 @@ void main() {
                 body: TrainerTodayPage(
                   displayName: isArabic ? 'مينا المدرب' : 'Mina Coach',
                   onOpenTrainees: () {},
-                  onOpenPlans: () {},
                   onOpenChat: () {},
                   nowOverride: _fixedDate,
                 ),
@@ -440,7 +439,6 @@ void main() {
             body: TrainerTodayPage(
               displayName: isArabic ? 'مينا المدرب' : 'Mina Coach',
               onOpenTrainees: () {},
-              onOpenPlans: () {},
               nowOverride: _fixedDate,
             ),
           ),

@@ -534,9 +534,9 @@ void main() {
     });
   });
 
-  group('GuidedWorkoutController persistence off-by-default & Option B / Q7 undo rules', () {
-    test('default flag is OFF and performs zero remote/outbox writes', () async {
-      expect(kDefaultWorkoutPersistenceEnabled, isFalse);
+  group('GuidedWorkoutController persistence ON-by-default, delayed start, auto-save, early stop & recovery', () {
+    test('default flag is ON and kill-switch OFF performs zero remote/outbox writes', () async {
+      expect(kDefaultWorkoutPersistenceEnabled, isTrue);
 
       final now = DateTime(2026, 12, 16, 10, 0);
       final localStore = _InMemoryGuidedStore();
@@ -569,7 +569,7 @@ void main() {
       expect(outboxStore.weights, isEmpty);
     });
 
-    test('flag ON: Option B target-rep default, remembered weight, pre-save Undo, and post-save immutability', () async {
+    test('flag ON: delayed start (0 sets = 0 writes), Option B edits, active Undo, auto-save on last set, and post-save immutability', () async {
       final now = DateTime(2026, 12, 16, 10, 0);
       var idSeq = 0;
       String nextId() => 'uuid-${++idSeq}';
@@ -598,11 +598,32 @@ void main() {
       await controller.initialized;
       await controller.flushPendingSync();
 
+      // Zero-set rule: start_workout_session is NOT sent until Set 1 is completed.
+      expect(controller.state.workout!.sessionId, isNotNull);
+      expect(controller.state.workout!.hasServerSessionStarted, isFalse);
+      expect(remote.calls, isEmpty);
+
       // Pre-filled from target (12) and last-used weight (60 kg).
       expect(controller.state.draftReps, 12);
       expect(controller.state.draftWeightKg, 60.0);
 
-      // 1-tap Complete set uses target reps + remembered weight.
+      // 1-tap Complete set 1 -> enqueues start_workout_session THEN log_workout_set.
+      await controller.completeSet();
+      await controller.flushPendingSync();
+      expect(controller.state.workout!.hasServerSessionStarted, isTrue);
+      expect(
+        remote.calls.map((c) => c.operation).toList(),
+        ['start_workout_session', 'log_workout_set'],
+      );
+
+      // Active Undo while resting sends log_workout_set(is_completed: false).
+      await controller.undo();
+      await controller.flushPendingSync();
+      expect(controller.state.workout!.phase, GuidedPhase.performing);
+      expect(remote.calls.last.operation, 'log_workout_set');
+      expect(remote.calls.last.params['p_is_completed'], isFalse);
+
+      // Re-complete Exercise 1 and advance to Exercise 2.
       await controller.completeSet();
       await controller.skipRest();
 
@@ -614,47 +635,136 @@ void main() {
       await controller.completeSet();
       await controller.flushPendingSync();
 
-      // Reached Pre-Save Review: NOT finalized yet, finish RPC NOT called yet!
+      // Completing the last set auto-finalizes & saves status 'completed'!
       expect(controller.state.workout!.phase, GuidedPhase.summary);
-      expect(controller.state.workout!.isFinalized, isFalse);
-      expect(controller.state.workout!.canUndo, isTrue);
-      expect(
-        remote.calls.where((c) => c.operation == 'finish_workout_session'),
-        isEmpty,
-      );
+      expect(controller.state.workout!.isFinalized, isTrue);
+      expect(controller.state.workout!.canUndo, isFalse);
+      expect(controller.state.syncSnapshot.isSynced, isTrue);
       expect(
         (await outboxStore.loadLastWeights('trainee-1'))['ex-fly'],
         22.5,
       );
 
-      // Pre-save Undo IS allowed and sends log_workout_set(is_completed: false).
-      await controller.undo();
-      await controller.flushPendingSync();
-      expect(controller.state.workout!.phase, GuidedPhase.performing);
-      expect(controller.state.draftReps, 14);
-      expect(controller.state.draftWeightKg, 22.5);
-      final undoCall = remote.calls.last;
-      expect(undoCall.operation, 'log_workout_set');
-      expect(undoCall.params['p_is_completed'], isFalse);
-
-      // Re-complete last set and tap Save workout.
-      await controller.completeSet();
-      await controller.saveAndFinish();
-
-      expect(controller.state.workout!.isFinalized, isTrue);
-      expect(controller.state.workout!.canUndo, isFalse);
-      expect(controller.state.syncSnapshot.isSynced, isTrue);
-
       final finishCall = remote.calls.last;
       expect(finishCall.operation, 'finish_workout_session');
       expect(finishCall.params['p_final_status'], 'completed');
 
-      // Q7 strict rule: Undo after save is a complete no-op (state + remote unchanged).
+      // Undo after finalized save is a no-op (state + remote unchanged).
       final callCountAfterSave = remote.calls.length;
       await controller.undo();
       expect(controller.state.workout!.phase, GuidedPhase.summary);
       expect(controller.state.workout!.isFinalized, isTrue);
       expect(remote.calls.length, callCountAfterSave);
+    });
+
+    test('early stop with 0 sets creates zero server rows; >= 1 set saves abandoned', () async {
+      final now = DateTime(2026, 12, 16, 10, 0);
+      final localStore = _InMemoryGuidedStore();
+      final outboxStore = _InMemoryOutboxStore();
+      final remote = _FakeWorkoutRemote();
+      final syncService = WorkoutSyncService(
+        remote: remote,
+        store: outboxStore,
+        clock: () => now,
+      );
+
+      // Case 1: 0 sets completed -> endWorkout returns true (pop) and writes nothing.
+      final c0 = GuidedWorkoutController(
+        store: localStore,
+        sink: const LocalOnlyGuidedWorkoutResultSink(),
+        clock: () => now,
+        onRestEnded: () async {},
+        traineeId: 'trainee-1',
+        selection: _sampleSelection(sets: 2),
+        persistenceEnabled: true,
+        syncService: syncService,
+      );
+      await c0.initialized;
+      final poppedEmpty = await c0.endWorkout();
+      await c0.flushPendingSync();
+      expect(poppedEmpty, isTrue);
+      expect(remote.calls, isEmpty);
+      expect(await localStore.load('trainee-1'), isNull);
+
+      // Case 2: 1 set completed -> endWorkout saves 'abandoned' and shows partial summary.
+      final c1 = GuidedWorkoutController(
+        store: localStore,
+        sink: const LocalOnlyGuidedWorkoutResultSink(),
+        clock: () => now,
+        onRestEnded: () async {},
+        traineeId: 'trainee-1',
+        selection: _sampleSelection(sets: 2),
+        persistenceEnabled: true,
+        syncService: syncService,
+      );
+      await c1.initialized;
+      await c1.completeSet();
+      final poppedPartial = await c1.endWorkout();
+      await c1.flushPendingSync();
+      expect(poppedPartial, isFalse);
+      expect(c1.state.workout!.endedEarly, isTrue);
+      expect(c1.state.workout!.isFinalized, isTrue);
+      expect(remote.calls.last.operation, 'finish_workout_session');
+      expect(remote.calls.last.params['p_final_status'], 'abandoned');
+    });
+
+    test('app-kill recovery marks leftover in_progress session abandoned at last set time and offers start fresh', () async {
+      final start = DateTime.utc(2026, 12, 16, 9, 0);
+      final lastSetAt = DateTime.utc(2026, 12, 16, 9, 12);
+      final reopenAt = DateTime.utc(2026, 12, 16, 11, 0);
+
+      final localStore = _InMemoryGuidedStore();
+      final outboxStore = _InMemoryOutboxStore();
+      final remote = _FakeWorkoutRemote();
+      final syncService = WorkoutSyncService(
+        remote: remote,
+        store: outboxStore,
+        clock: () => reopenAt,
+      );
+
+      // Simulate a killed in_progress session saved in Hive with 1 completed set.
+      var killed = GuidedWorkoutEngine.start(
+        _sampleSelection(sets: 2),
+        nowUtc: start,
+        nowLocal: start.toLocal(),
+        sessionId: 'sess-killed-1',
+      )!;
+      killed = GuidedWorkoutEngine.completeSet(
+        killed,
+        lastSetAt,
+        actualReps: 12,
+        setLogId: 'set-killed-1',
+      ).copyWith(hasServerSessionStarted: true);
+      await localStore.save('trainee-1', killed);
+
+      final controller = GuidedWorkoutController(
+        store: localStore,
+        sink: const LocalOnlyGuidedWorkoutResultSink(),
+        clock: () => reopenAt,
+        onRestEnded: () async {},
+        traineeId: 'trainee-1',
+        selection: _sampleSelection(sets: 2),
+        persistenceEnabled: true,
+        syncService: syncService,
+      );
+      await controller.initialized;
+      await controller.flushPendingSync(forceDue: true);
+
+      // Recovered as abandoned with ended_at == lastSetAt, and prompts to start fresh.
+      expect(controller.state.status, GuidedWorkoutViewStatus.resumePrompt);
+      expect(controller.state.pendingResume?.recoveredFromKill, isTrue);
+      final finishCall = remote.calls.firstWhere(
+        (c) => c.operation == 'finish_workout_session',
+      );
+      expect(finishCall.params['p_session_id'], 'sess-killed-1');
+      expect(finishCall.params['p_final_status'], 'abandoned');
+      expect(finishCall.params['p_ended_at'], lastSetAt.toIso8601String());
+
+      // Starting fresh clears old snapshot and creates a brand-new session UUID.
+      await controller.startFreshAfterRecovery();
+      expect(controller.state.status, GuidedWorkoutViewStatus.ready);
+      expect(controller.state.workout!.sessionId, isNot('sess-killed-1'));
+      expect(controller.state.workout!.completedSetCount, 0);
     });
 
     test('engine undoLastSet is a no-op when isFinalized is true', () {
@@ -677,13 +787,14 @@ void main() {
     });
   });
 
-  group('GuidedWorkoutPage widget integration (Option B, Pre-save, Offline, Retry)', () {
-    testWidgets('Flag OFF hides Option B chips and shows local-only unsaved notice', (tester) async {
+  group('GuidedWorkoutPage widget integration (Option B, Auto-save, Offline, Retry)', () {
+    testWidgets('Kill switch OFF hides Option B chips and shows local-only unsaved notice', (tester) async {
       final now = DateTime(2026, 12, 16, 10, 0);
       final localStore = _InMemoryGuidedStore();
       await tester.pumpWidget(_wrapPage(
         overrides: [
           authNotifierProvider.overrideWith((_) => _FixedAuthNotifier(_traineeUser())),
+          workoutPersistenceEnabledProvider.overrideWithValue(false),
           guidedWorkoutLocalStoreProvider.overrideWithValue(localStore),
           guidedWorkoutClockProvider.overrideWithValue(() => now),
           restEndedFeedbackProvider.overrideWithValue(() async {}),
@@ -706,7 +817,7 @@ void main() {
       expect(find.byKey(const ValueKey('guided-summary-save-button')), findsNothing);
     });
 
-    testWidgets('Flag ON: Option B quick edit (Arabic digits), Save workout locks Undo, offline banner & retry sync', (tester) async {
+    testWidgets('Flag ON: Option B quick edit (Arabic digits), auto-save on finish, offline banner & retry sync', (tester) async {
       final now = DateTime(2026, 12, 16, 10, 0);
       final localStore = _InMemoryGuidedStore();
       final outboxStore = _InMemoryOutboxStore();
@@ -747,7 +858,7 @@ void main() {
       expect(find.text('Reps: 10'), findsOneWidget);
       expect(find.text('Weight: 42.5 kg'), findsOneWidget);
 
-      // Complete both exercises to enter Pre-Save Review.
+      // Complete both exercises while offline -> auto-finalizes & shows offline banner + Retry sync.
       await tester.tap(find.byKey(const ValueKey('guided-complete-set-button')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('guided-skip-rest-button')));
@@ -755,15 +866,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('guided-complete-set-button')));
       await tester.pumpAndSettle();
 
-      // Pre-save summary shows Save workout AND Undo last set.
-      expect(find.byKey(const ValueKey('guided-summary-presave-banner')), findsOneWidget);
-      expect(find.byKey(const ValueKey('guided-summary-save-button')), findsOneWidget);
-      expect(find.byKey(const ValueKey('guided-undo-button')), findsOneWidget);
-
-      // Tap Save workout while offline -> locks Undo, shows honest offline notice + Retry sync.
-      await tester.tap(find.byKey(const ValueKey('guided-summary-save-button')));
-      await tester.pumpAndSettle();
-
+      expect(find.byKey(const ValueKey('guided-summary-not-saved-banner')), findsNothing);
       expect(find.byKey(const ValueKey('guided-undo-button')), findsNothing);
       expect(find.byKey(const ValueKey('guided-summary-offline-banner')), findsOneWidget);
       expect(find.byKey(const ValueKey('guided-summary-retry-sync-button')), findsOneWidget);

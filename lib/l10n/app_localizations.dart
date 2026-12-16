@@ -210,12 +210,17 @@ class AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {
     if (cached != null) {
       return SynchronousFuture<AppLocalizations>(cached);
     }
-    // Use cache: false on rootBundle.loadString so CachingAssetBundle does not
-    // retain a Zone-bound Future<String> across test zones or remounts; the
-    // parsed AppLocalizations instance is cached synchronously above instead.
-    return rootBundle
-        .loadString('assets/l10n/$language.json', cache: false)
-        .then((jsonText) {
+    // Load raw bytes and decode UTF-8 directly instead of `rootBundle.loadString`
+    // because Flutter's `AssetBundle.loadString` offloads buffers >= 50 KB to a
+    // background isolate via `compute()`, which breaks fake-async widget tests
+    // when a locale JSON grows past 51,200 bytes.
+    return rootBundle.load('assets/l10n/$language.json').then((byteData) {
+      final jsonText = utf8.decode(
+        byteData.buffer.asUint8List(
+          byteData.offsetInBytes,
+          byteData.lengthInBytes,
+        ),
+      );
       final decoded = jsonDecode(jsonText) as Map<String, dynamic>;
       final localizations = AppLocalizations(
         Locale(language),

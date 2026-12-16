@@ -351,8 +351,8 @@ void main() {
 
       expect(find.text('Could not load exercises.'), findsOneWidget);
 
-      // Open and cancel Create plan dialog, then unmount to verify disposal.
-      await tester.tap(find.text('Create plan'));
+      // Open and cancel New workout plan dialog, then unmount to verify disposal.
+      await tester.tap(find.text('New workout plan'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();

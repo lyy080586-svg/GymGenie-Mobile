@@ -25,7 +25,6 @@ Widget _harness({
   Locale locale = const Locale('en'),
   ThemeMode themeMode = ThemeMode.light,
   double textScale = 1.0,
-  VoidCallback? onOpenPlans,
   VoidCallback? onOpenTrainees,
 }) {
   return ProviderScope(
@@ -49,7 +48,6 @@ Widget _harness({
       home: Scaffold(
         body: TrainerTodayPage(
           displayName: 'Mina Coach',
-          onOpenPlans: onOpenPlans,
           onOpenTrainees: onOpenTrainees,
           nowOverride: DateTime(2026, 12, 11),
         ),
@@ -62,12 +60,12 @@ void main() {
   testWidgets('displays loading state then assigned trainees and active counts',
       (tester) async {
     final completer = Completer<List<Map<String, dynamic>>>();
-    var openedPlans = 0;
+    var openedTrainees = 0;
 
     await tester.pumpWidget(
       _harness(
         source: _FakeTrainerTodaySource(() => completer.future),
-        onOpenPlans: () => openedPlans++,
+        onOpenTrainees: () => openedTrainees++,
       ),
     );
     await tester.pump();
@@ -96,7 +94,7 @@ void main() {
 
     await tester.tap(find.text('Build or update plan'));
     await tester.pump();
-    expect(openedPlans, 1);
+    expect(openedTrainees, 1);
   });
 
   testWidgets('renders empty state when no trainees are assigned',

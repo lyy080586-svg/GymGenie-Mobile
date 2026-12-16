@@ -12,6 +12,7 @@ import 'package:gym_genie/features/trainee/presentation/pages/trainee_foundation
 import 'package:gym_genie/features/trainee/presentation/pages/workout_execution_page.dart';
 import 'package:gym_genie/features/trainee/presentation/providers/workout_execution_controller.dart';
 import 'package:gym_genie/features/trainee/presentation/widgets/exercise_media_widgets.dart';
+import 'package:gym_genie/features/trainee/presentation/widgets/workout/workout_exercise_tile.dart';
 import 'package:gym_genie/l10n/app_localizations.dart';
 
 final Uint8List _testPng = Uint8List.fromList(const <int>[
@@ -196,9 +197,12 @@ void main() {
     await tester.pumpAndSettle();
 
     // First exercise has thumbnail; second has placeholder.
-    expect(find.byType(ExerciseThumbnail), findsNWidgets(2));
+    expect(find.byType(WorkoutExerciseTile), findsNWidgets(2));
     expect(
-      find.byKey(const ValueKey('exercise-thumbnail-placeholder')),
+      find.descendant(
+        of: find.byType(WorkoutExerciseTile),
+        matching: find.byKey(const ValueKey('workout-thumbnail-placeholder')),
+      ),
       findsOneWidget,
     );
 

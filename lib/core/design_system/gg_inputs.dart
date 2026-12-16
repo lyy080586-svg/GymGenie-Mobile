@@ -136,8 +136,8 @@ class _GgPasswordFieldState extends State<GgPasswordField> {
         tooltip: toggleLabel,
         icon: Icon(
           _obscure
-              ? Icons.visibility_outlined
-              : Icons.visibility_off_outlined,
+              ? Icons.visibility_off_outlined
+              : Icons.visibility_outlined,
         ),
         onPressed: widget.enabled
             ? () => setState(() => _obscure = !_obscure)

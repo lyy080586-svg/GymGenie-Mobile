@@ -79,7 +79,8 @@ flowchart TD
   RoleGate -- "trainer" --> TrainerShell["Trainer Shell (4 Stateful Tabs)"]
   TrainerShell --> T1["/trainer/today (Today)"]
   TrainerShell --> T2["/trainer/trainees (Trainees)"]
-  TrainerShell --> T3["/trainer/plans (Plans)"]
+  T2 --> T2Detail["/trainer/trainees/:traineeId (Trainee Plans Workspace)"]
+  TrainerShell --> T3["/trainer/reports (Reports: Performance / Progress Photos)"]
   TrainerShell --> T4["/trainer/chat (Chat)"]
 
   RoleGate -- "trainee" --> TraineeShell["Trainee Shell (5 Stateful Tabs)"]
@@ -98,7 +99,7 @@ flowchart TD
 1. **Auth Guard:** Unauthenticated access to any protected route—and mid-session sign-out or session expiry—immediately redirects to `/login`.
 2. **Mandatory Password Guard:** `mustChangePassword == true` locks navigation strictly onto `/reset-password?mandatory=true` until cleared.
 3. **Role Guard:** Cross-role routes (`/owner/*`, `/trainer/*`, `/trainee/*`) immediately redirect to the authenticated user's own role home route.
-4. **State Preservation:** Each role uses `StatefulShellRoute.indexedStack`, keeping scroll positions, search queries, and filters alive across tab switches.
+4. **State Preservation:** Each role uses `StatefulShellRoute.indexedStack`, keeping scroll positions, search queries, and filters alive across tab switches. The legacy `/trainer/plans` route redirects directly to `/trainer/trainees`.
 
 ---
 
@@ -114,10 +115,11 @@ flowchart LR
   end
 
   subgraph TrainerFlow["Trainer Flow"]
-    TStart["Today Tab"] --> TList["Assigned Trainees List"]
+    TStart["Today Tab"] --> TList["Trainees Tab (Search + Active Plan Badges)"]
     TStart --> TCTA["Tap Build or Update Plan"]
-    TList --> TWork["Trainee Plan Workspace"]
-    TCTA --> TPlans["Plans Tab"]
+    TCTA --> TList
+    TList --> TWork["Trainee Page (/trainer/trainees/:traineeId)"]
+    TWork --> TTabs["Workout Plans & Nutrition Plans Tabs"]
   end
 
   subgraph TraineeFlow["Trainee Flow"]

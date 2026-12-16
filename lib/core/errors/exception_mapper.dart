@@ -18,8 +18,9 @@ import 'package:gym_genie/core/utils/app_logger.dart';
 abstract final class ExceptionMapper {
   /// Maps any [error] to a well-typed [AppException].
   static AppException map(Object error, [StackTrace? stackTrace]) {
+    final details = _describeErrorForLog(error);
     AppLogger.e(
-      'ExceptionMapper caught: ${error.runtimeType}',
+      'ExceptionMapper caught: ${error.runtimeType} ($details)',
       error: error,
       stackTrace: stackTrace,
     );
@@ -107,8 +108,10 @@ abstract final class ExceptionMapper {
 
     if (error is sb.AuthSessionMissingException ||
         normalizedCode == 'session_not_found' ||
+        normalizedCode == 'refresh_token_not_found' ||
         normalizedCode == 'bad_jwt' ||
         error.statusCode == '401' ||
+        normalizedMessage.contains('refresh token') ||
         normalizedMessage.contains('session') ||
         normalizedMessage.contains('expired')) {
       return SessionExpiredException(originalError: error);
@@ -189,6 +192,22 @@ abstract final class ExceptionMapper {
       message: error.message,
       originalError: error,
     );
+  }
+
+  static String _describeErrorForLog(Object error) {
+    if (error is sb.AuthException) {
+      return 'code=${error.code ?? 'none'}, status=${error.statusCode ?? 'none'}, message=${error.message}';
+    }
+    if (error is sb.PostgrestException) {
+      return 'code=${error.code ?? 'none'}, message=${error.message}';
+    }
+    if (error is sb.FunctionException) {
+      return 'status=${error.status}, details=${error.details}';
+    }
+    if (error is sb.StorageException) {
+      return 'status=${error.statusCode ?? 'none'}, message=${error.message}';
+    }
+    return error.toString();
   }
 
   static bool _isLeakedPasswordMessage(String normalizedMessage) =>

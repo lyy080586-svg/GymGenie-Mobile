@@ -702,5 +702,301 @@ void main() {
         ),
       );
     });
+
+    test(
+      'catches refreshSession failure during mandatory reset and returns PasswordFlagClearException',
+      () async {
+        when(
+          () => functions.invoke(
+            'complete-mandatory-password-change',
+            body: {'new_password': 'BrandNewPassword1!'},
+          ),
+        ).thenAnswer(
+          (_) async => sb.FunctionResponse(
+            status: 200,
+            data: {'success': true, 'must_change_password': false},
+          ),
+        );
+        when(() => primaryAuth.refreshSession()).thenThrow(
+          sb.AuthRetryableFetchException(message: 'Failed to fetch'),
+        );
+
+        final service = AuthServiceImpl(primaryAuth, functions);
+        final result = await service.updatePassword(
+          newPassword: 'BrandNewPassword1!',
+        );
+
+        expect(result, isA<ApiFailure<void>>());
+        final failure = result as ApiFailure<void>;
+        expect(failure.exception, isA<app.PasswordFlagClearException>());
+        expect(failure.exception.originalError, isA<app.NetworkException>());
+      },
+    );
+
+    test(
+      'auto-recovers via signInWithPassword when GoTrue revokes refresh token after password update',
+      () async {
+        var clearFlagCalls = 0;
+        when(() => lockedUser.email).thenReturn('trainee@gymgenie.test');
+        when(
+          () => functions.invoke(
+            'complete-mandatory-password-change',
+            body: {'new_password': 'BrandNewPassword1!'},
+          ),
+        ).thenAnswer(
+          (_) async => sb.FunctionResponse(
+            status: 200,
+            data: {'success': true, 'must_change_password': false},
+          ),
+        );
+        when(() => primaryAuth.refreshSession()).thenThrow(
+          sb.AuthApiException(
+            'Invalid Refresh Token: Refresh Token Not Found',
+            statusCode: '400',
+            code: 'refresh_token_not_found',
+          ),
+        );
+        when(
+          () => primaryAuth.signInWithPassword(
+            email: 'trainee@gymgenie.test',
+            password: 'BrandNewPassword1!',
+          ),
+        ).thenAnswer((_) async {
+          when(() => primaryAuth.currentUser).thenReturn(unlockedUser);
+          return sb.AuthResponse(session: session, user: unlockedUser);
+        });
+
+        final service = AuthServiceImpl(
+          primaryAuth,
+          functions,
+          null,
+          null,
+          null,
+          AuthServiceImpl.defaultRequestTimeout,
+          () async {
+            clearFlagCalls++;
+          },
+        );
+
+        final result = await service.updatePassword(
+          newPassword: 'BrandNewPassword1!',
+        );
+
+        expect(result, isA<ApiSuccess<void>>());
+        expect(clearFlagCalls, 1);
+        verify(
+          () => primaryAuth.signInWithPassword(
+            email: 'trainee@gymgenie.test',
+            password: 'BrandNewPassword1!',
+          ),
+        ).called(1);
+      },
+    );
+
+    test(
+      'separates profile flag RPC failure from password save and allows retrying only Step 2',
+      () async {
+        var shouldFailFlag = true;
+        when(() => lockedUser.email).thenReturn('trainee@gymgenie.test');
+        when(
+          () => functions.invoke(
+            'complete-mandatory-password-change',
+            body: {'new_password': 'BrandNewPassword1!'},
+          ),
+        ).thenAnswer(
+          (_) async => sb.FunctionResponse(
+            status: 200,
+            data: {'success': true, 'must_change_password': false},
+          ),
+        );
+        when(() => primaryAuth.refreshSession()).thenAnswer((_) async {
+          when(() => primaryAuth.currentUser).thenReturn(unlockedUser);
+          return sb.AuthResponse(session: session, user: unlockedUser);
+        });
+
+        final service = AuthServiceImpl(
+          primaryAuth,
+          functions,
+          null,
+          null,
+          null,
+          AuthServiceImpl.defaultRequestTimeout,
+          () async {
+            if (shouldFailFlag) {
+              throw const sb.PostgrestException(
+                message: 'permission denied for table profiles',
+                code: '42501',
+              );
+            }
+          },
+        );
+
+        final first = await service.updatePassword(
+          newPassword: 'BrandNewPassword1!',
+        );
+        expect(first, isA<ApiFailure<void>>());
+        final firstException = (first as ApiFailure<void>).exception;
+        expect(firstException, isA<app.PasswordFlagClearException>());
+        expect(
+          (firstException as app.PasswordFlagClearException).errorCode,
+          '42501',
+        );
+
+        // Retry ONLY Step 2 — must NOT call complete-mandatory-password-change again.
+        shouldFailFlag = false;
+        final retry = await service.completeMandatoryFlagClear(
+          email: 'trainee@gymgenie.test',
+          newPassword: 'BrandNewPassword1!',
+        );
+        expect(retry, isA<ApiSuccess<void>>());
+        verify(
+          () => functions.invoke(
+            'complete-mandatory-password-change',
+            body: {'new_password': 'BrandNewPassword1!'},
+          ),
+        ).called(1);
+      },
+    );
+
+    test(
+      'ignores missing clear_my_must_change_password RPC (PGRST202) when GoTrue JWT is cleared',
+      () async {
+        when(
+          () => functions.invoke(
+            'complete-mandatory-password-change',
+            body: {'new_password': 'BrandNewPassword1!'},
+          ),
+        ).thenAnswer(
+          (_) async => sb.FunctionResponse(
+            status: 200,
+            data: {'success': true, 'must_change_password': false},
+          ),
+        );
+        when(() => primaryAuth.refreshSession()).thenAnswer((_) async {
+          when(() => primaryAuth.currentUser).thenReturn(unlockedUser);
+          return sb.AuthResponse(session: session, user: unlockedUser);
+        });
+
+        final service = AuthServiceImpl(
+          primaryAuth,
+          functions,
+          null,
+          null,
+          null,
+          AuthServiceImpl.defaultRequestTimeout,
+          () async {
+            throw const sb.PostgrestException(
+              message:
+                  'Could not find the function public.clear_my_must_change_password',
+              code: 'PGRST202',
+            );
+          },
+        );
+
+        final result = await service.updatePassword(
+          newPassword: 'BrandNewPassword1!',
+        );
+        expect(result, isA<ApiSuccess<void>>());
+      },
+    );
+
+    test('returns TimeoutException when mandatory edge function hangs',
+        () async {
+      when(
+        () => functions.invoke(
+          'complete-mandatory-password-change',
+          body: {'new_password': 'BrandNewPassword1!'},
+        ),
+      ).thenAnswer(
+        (_) => Future<sb.FunctionResponse>.delayed(
+          const Duration(seconds: 5),
+          () => sb.FunctionResponse(status: 200, data: {'success': true}),
+        ),
+      );
+
+      final service = AuthServiceImpl(
+        primaryAuth,
+        functions,
+        null,
+        null,
+        null,
+        const Duration(milliseconds: 30),
+      );
+      final result = await service.updatePassword(
+        newPassword: 'BrandNewPassword1!',
+      );
+
+      expect(result, isA<ApiFailure<void>>());
+      expect(
+        (result as ApiFailure<void>).exception,
+        isA<app.TimeoutException>(),
+      );
+    });
+
+    test('returns SessionExpiredException when session is expired before update',
+        () async {
+      when(() => session.expiresAt).thenReturn(
+        DateTime.now().millisecondsSinceEpoch ~/ 1000 - 60,
+      );
+
+      final service = AuthServiceImpl(primaryAuth, functions);
+      final result = await service.updatePassword(
+        newPassword: 'BrandNewPassword1!',
+      );
+
+      expect(result, isA<ApiFailure<void>>());
+      expect(
+        (result as ApiFailure<void>).exception,
+        isA<app.SessionExpiredException>(),
+      );
+      verifyNever(() => functions.invoke(any(), body: any(named: 'body')));
+    });
+
+    test('maps 401 from mandatory edge function to SessionExpiredException',
+        () async {
+      when(
+        () => functions.invoke(
+          'complete-mandatory-password-change',
+          body: {'new_password': 'BrandNewPassword1!'},
+        ),
+      ).thenThrow(
+        const sb.FunctionException(
+          status: 401,
+          details: {'error': 'Invalid JWT'},
+        ),
+      );
+
+      final service = AuthServiceImpl(primaryAuth, functions);
+      final result = await service.updatePassword(
+        newPassword: 'BrandNewPassword1!',
+      );
+
+      expect(result, isA<ApiFailure<void>>());
+      expect(
+        (result as ApiFailure<void>).exception,
+        isA<app.SessionExpiredException>(),
+      );
+    });
+
+    test('maps SocketException from mandatory edge function to NetworkException',
+        () async {
+      when(
+        () => functions.invoke(
+          'complete-mandatory-password-change',
+          body: {'new_password': 'BrandNewPassword1!'},
+        ),
+      ).thenThrow(const SocketException('No internet'));
+
+      final service = AuthServiceImpl(primaryAuth, functions);
+      final result = await service.updatePassword(
+        newPassword: 'BrandNewPassword1!',
+      );
+
+      expect(result, isA<ApiFailure<void>>());
+      expect(
+        (result as ApiFailure<void>).exception,
+        isA<app.NetworkException>(),
+      );
+    });
   });
 }

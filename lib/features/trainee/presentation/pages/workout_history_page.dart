@@ -7,8 +7,8 @@ import 'package:gym_genie/features/trainee/domain/workout_session_models.dart';
 import 'package:gym_genie/features/trainee/presentation/providers/workout_execution_controller.dart';
 import 'package:gym_genie/l10n/app_localizations.dart';
 
-/// Displays past trainee workout sessions with honest unavailable/error/empty
-/// states until the workout-tracking backend is ready.
+/// Displays past trainee workout sessions (both completed and partial/abandoned)
+/// read from Supabase with pull-to-refresh and clear empty/error states.
 class WorkoutHistoryPage extends ConsumerStatefulWidget {
   const WorkoutHistoryPage({super.key});
 
@@ -54,20 +54,27 @@ class _WorkoutHistoryPageState extends ConsumerState<WorkoutHistoryPage> {
                         ),
                       ),
                     )
-                  : ListView.separated(
-                      padding: EdgeInsetsDirectional.fromSTEB(
-                        0,
-                        tokens.spacingMd,
-                        0,
-                        tokens.spacing3xl + MediaQuery.paddingOf(context).bottom,
-                      ),
-                      itemCount: state.history.length,
-                      separatorBuilder: (_, __) =>
-                          SizedBox(height: tokens.spacingSmMd),
-                      itemBuilder: (context, index) => GgConstrainedContent(
-                        maxWidth: 720,
-                        child: _HistorySessionCard(
-                          session: state.history[index],
+                  : RefreshIndicator(
+                      onRefresh: () => ref
+                          .read(workoutExecutionControllerProvider.notifier)
+                          .loadHistory(),
+                      child: ListView.separated(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: EdgeInsetsDirectional.fromSTEB(
+                          0,
+                          tokens.spacingMd,
+                          0,
+                          tokens.spacing3xl +
+                              MediaQuery.paddingOf(context).bottom,
+                        ),
+                        itemCount: state.history.length,
+                        separatorBuilder: (_, __) =>
+                            SizedBox(height: tokens.spacingSmMd),
+                        itemBuilder: (context, index) => GgConstrainedContent(
+                          maxWidth: 720,
+                          child: _HistorySessionCard(
+                            session: state.history[index],
+                          ),
                         ),
                       ),
                     ),
@@ -176,10 +183,28 @@ class _HistorySessionCard extends StatelessWidget {
           GgStatusTone.success,
         ),
       WorkoutSessionStatus.abandoned => (
-          l10n.text('Abandoned'),
-          GgStatusTone.neutral,
+          l10n.text('Partial'),
+          GgStatusTone.warning,
         ),
     };
+
+    final doneSets = session.exercises.fold<int>(
+      0,
+      (sum, ex) => sum + ex.sets.where((s) => s.completed).length,
+    );
+    final plannedSets = session.exercises.fold<int>(
+      0,
+      (sum, ex) =>
+          sum + (ex.prescription.sets > 0 ? ex.prescription.sets : ex.sets.length),
+    );
+    final subtitleParts = <String>[
+      if (session.plan.dayName.trim().isNotEmpty &&
+          session.plan.dayName.trim() != session.plan.planName.trim())
+        session.plan.dayName.trim(),
+      date,
+      if (duration != null) '${duration.inMinutes} ${l10n.text('minutes')}',
+      if (plannedSets > 0) l10n.setsProgress(doneSets, plannedSets),
+    ];
 
     return GgCard(
       padding: EdgeInsets.zero,
@@ -197,11 +222,7 @@ class _HistorySessionCard extends StatelessWidget {
             tokens.spacingSm,
           ),
           title: Text(session.plan.planName),
-          subtitle: Text(
-            duration == null
-                ? date
-                : '$date · ${duration.inMinutes} ${l10n.text('minutes')}',
-          ),
+          subtitle: Text(subtitleParts.join(' · ')),
           trailing: GgStatusChip(label: statusLabel, tone: tone),
           children: [
             for (final exercise in session.exercises) ...[

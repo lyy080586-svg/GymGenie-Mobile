@@ -1,140 +1,214 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:gym_genie/core/services/supabase_client_provider.dart';
+import 'package:go_router/go_router.dart';
+
+import 'package:gym_genie/core/design_system/design_system.dart';
+import 'package:gym_genie/core/router/app_router.dart';
 import 'package:gym_genie/core/theme/app_theme.dart';
+import 'package:gym_genie/core/widgets/user_avatar.dart';
 import 'package:gym_genie/features/trainer/data/trainer_plan_service.dart';
 import 'package:gym_genie/l10n/app_localizations.dart';
 
-class TrainerPlansPage extends ConsumerStatefulWidget {
-  const TrainerPlansPage({super.key, this.service});
+/// Child route of the Trainer `Trainees` tab (`/trainer/trainees/:traineeId`).
+///
+/// Supports both navigation from the trainees list (with [initialTrainee]) and
+/// direct deep linking (resolving [traineeId] via [TrainerPlanService]). Shows
+/// a clear not-found state if the trainee is unassigned, inactive, or missing.
+class TrainerTraineeRoutePage extends ConsumerStatefulWidget {
+  const TrainerTraineeRoutePage({
+    required this.traineeId,
+    this.initialTrainee,
+    this.service,
+    this.showSettingsAction = true,
+    super.key,
+  });
 
+  final String traineeId;
+  final Map<String, dynamic>? initialTrainee;
   final TrainerPlanService? service;
+  final bool showSettingsAction;
 
   @override
-  ConsumerState<TrainerPlansPage> createState() => _TrainerPlansPageState();
+  ConsumerState<TrainerTraineeRoutePage> createState() =>
+      _TrainerTraineeRoutePageState();
+}
+
+class _TrainerTraineeRoutePageState
+    extends ConsumerState<TrainerTraineeRoutePage> {
+  Future<Map<String, dynamic>?>? _lookupFuture;
+
+  TrainerPlanService get _service =>
+      widget.service ?? ref.read(trainerPlanServiceProvider);
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialTrainee == null) {
+      _lookupFuture = _service.assignedTraineeById(widget.traineeId);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant TrainerTraineeRoutePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.traineeId != widget.traineeId ||
+        oldWidget.initialTrainee != widget.initialTrainee) {
+      if (widget.initialTrainee == null) {
+        _lookupFuture = _service.assignedTraineeById(widget.traineeId);
+      } else {
+        _lookupFuture = null;
+      }
+    }
+  }
+
+  void _retryLookup() {
+    setState(() {
+      _lookupFuture = _service.assignedTraineeById(widget.traineeId);
+    });
+  }
+
+  void _handleBack(BuildContext context) {
+    if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    } else {
+      context.navGo(AppRoutes.trainerTrainees);
+    }
+  }
+
+  AppBar _buildSingleAppBar(BuildContext context, {String? title}) {
+    final l10n = context.l10n;
+    return AppBar(
+      leading: IconButton(
+        tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+        icon: const BackButtonIcon(),
+        onPressed: () => _handleBack(context),
+      ),
+      title: Text(
+        title ?? l10n.text('Trainee'),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      actions: [
+        if (widget.showSettingsAction) ...[
+          IconButton(
+            tooltip: l10n.text('Settings'),
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: () => context.navPush(AppRoutes.settings),
+          ),
+          SizedBox(width: context.tokens.spacingSm),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildNotFound(BuildContext context) {
+    final l10n = context.l10n;
+    return Scaffold(
+      appBar: _buildSingleAppBar(context),
+      body: Center(
+        child: SingleChildScrollView(
+          padding: EdgeInsetsDirectional.all(context.tokens.spacingMd),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: GgEmptyState(
+              key: const ValueKey('trainer-trainee-not-found'),
+              icon: Icons.person_off_outlined,
+              title: l10n.text('Trainee not found'),
+              message: l10n.text(
+                'This trainee is not assigned to you, is inactive, or does not exist.',
+              ),
+              actionLabel: l10n.text('Back to trainees'),
+              onAction: () => _handleBack(context),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final initial = widget.initialTrainee;
+    if (initial != null) {
+      if (initial['is_active'] != true) {
+        return _buildNotFound(context);
+      }
+      return TrainerPlansForTraineePage(
+        trainee: initial,
+        service: widget.service,
+        showSettingsAction: widget.showSettingsAction,
+      );
+    }
+
+    return FutureBuilder<Map<String, dynamic>?>(
+      future: _lookupFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return Scaffold(
+            appBar: _buildSingleAppBar(context),
+            body: const Center(child: CircularProgressIndicator()),
+          );
+        }
+        if (snapshot.hasError) {
+          return Scaffold(
+            appBar: _buildSingleAppBar(context),
+            body: Center(
+              child: SingleChildScrollView(
+                padding: EdgeInsetsDirectional.all(context.tokens.spacingMd),
+                child: GgErrorState(
+                  title: context.l10n.text('Could not load trainee'),
+                  message: context.l10n.error(snapshot.error!),
+                  actionLabel: context.l10n.text('Try again'),
+                  onRetry: _retryLookup,
+                ),
+              ),
+            ),
+          );
+        }
+        final resolved = snapshot.data;
+        if (resolved == null || resolved['is_active'] != true) {
+          return _buildNotFound(context);
+        }
+        return TrainerPlansForTraineePage(
+          trainee: resolved,
+          service: widget.service,
+          showSettingsAction: widget.showSettingsAction,
+        );
+      },
+    );
+  }
 }
 
 class TrainerPlansForTraineePage extends StatelessWidget {
   const TrainerPlansForTraineePage({
     required this.trainee,
     this.service,
+    this.showSettingsAction = false,
     super.key,
   });
 
   final Map<String, dynamic> trainee;
   final TrainerPlanService? service;
+  final bool showSettingsAction;
 
   @override
-  Widget build(BuildContext context) =>
-      _TraineePlanWorkspace(trainee: trainee, service: service);
-}
-
-class _TrainerPlansPageState extends ConsumerState<TrainerPlansPage> {
-  late Future<List<Map<String, dynamic>>> _trainees;
-
-  @override
-  void initState() {
-    super.initState();
-    _trainees = _service.assignedTrainees();
-  }
-
-  TrainerPlanService get _service =>
-      widget.service ?? TrainerPlanService(ref.read(supabaseClientProvider));
-
-  Future<void> _reload() async {
-    setState(() {
-      _trainees = _service.assignedTrainees();
-    });
-    await _trainees;
-  }
-
-  @override
-  Widget build(BuildContext context) =>
-      FutureBuilder<List<Map<String, dynamic>>>(
-        future: _trainees,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snapshot.hasError) {
-            return _StateMessage(
-              message: context.l10n.error(snapshot.error!),
-              action: context.l10n.text('Try again'),
-              onPressed: _reload,
-            );
-          }
-          final rows = snapshot.data ?? [];
-          if (rows.isEmpty) {
-            return Center(
-              child: Text(
-                context.l10n.text('No trainees are assigned to you yet.'),
-              ),
-            );
-          }
-          return RefreshIndicator(
-            onRefresh: _reload,
-            child: ListView(
-              padding: const EdgeInsets.all(AppTheme.spacingMd),
-              children: [
-                Align(
-                  alignment: AlignmentDirectional.topCenter,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 840),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          context.l10n.text('Choose a trainee'),
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
-                        const SizedBox(height: AppTheme.spacingSm),
-                        for (final row in rows)
-                          Card(
-                            margin: const EdgeInsets.only(
-                              bottom: AppTheme.spacingSm,
-                            ),
-                            child: ListTile(
-                              leading: const Icon(Icons.person_outline),
-                              title: Text(
-                                row['full_name'] as String? ?? '',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              subtitle: Text(
-                                row['email'] as String? ?? '',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              trailing: const Icon(Icons.chevron_right),
-                              onTap: () => Navigator.of(
-                                context,
-                                rootNavigator: true,
-                              ).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => _TraineePlanWorkspace(
-                                    trainee: row,
-                                    service: widget.service,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
+  Widget build(BuildContext context) => _TraineePlanWorkspace(
+        trainee: trainee,
+        service: service,
+        showSettingsAction: showSettingsAction,
       );
 }
 
 class _TraineePlanWorkspace extends ConsumerStatefulWidget {
-  const _TraineePlanWorkspace({required this.trainee, this.service});
+  const _TraineePlanWorkspace({
+    required this.trainee,
+    this.service,
+    this.showSettingsAction = false,
+  });
 
   final Map<String, dynamic> trainee;
   final TrainerPlanService? service;
+  final bool showSettingsAction;
 
   @override
   ConsumerState<_TraineePlanWorkspace> createState() =>
@@ -147,22 +221,31 @@ class _TraineePlanWorkspaceState extends ConsumerState<_TraineePlanWorkspace>
   final GlobalKey<ScaffoldMessengerState> _messengerKey =
       GlobalKey<ScaffoldMessengerState>();
   final TrainerPlanMutationRunner _mutations = TrainerPlanMutationRunner();
+  final Set<String> _expandedPlanKeys = {};
   late Future<(List<Map<String, dynamic>>, List<Map<String, dynamic>>)> _plans;
 
   TrainerPlanService get _service =>
-      widget.service ?? TrainerPlanService(ref.read(supabaseClientProvider));
+      widget.service ?? ref.read(trainerPlanServiceProvider);
 
   String get _id => widget.trainee['id'] as String;
 
   @override
   void initState() {
     super.initState();
+    _tabs.addListener(_onTabChanged);
     _load();
+  }
+
+  void _onTabChanged() {
+    if (!mounted || _tabs.indexIsChanging) return;
+    setState(() {});
   }
 
   @override
   void dispose() {
-    _tabs.dispose();
+    _tabs
+      ..removeListener(_onTabChanged)
+      ..dispose();
     super.dispose();
   }
 
@@ -435,63 +518,178 @@ class _TraineePlanWorkspaceState extends ConsumerState<_TraineePlanWorkspace>
     );
   }
 
-  @override
-  Widget build(BuildContext context) => ScaffoldMessenger(
-        key: _messengerKey,
-        child: Scaffold(
-          appBar: AppBar(
-            title: Text(
-              widget.trainee['full_name'] as String? ??
-                  context.l10n.text('Trainee'),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          body: FutureBuilder<
-              (List<Map<String, dynamic>>, List<Map<String, dynamic>>)>(
-            future: _plans,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting) {
-                return const Center(child: CircularProgressIndicator());
-              }
-              if (snapshot.hasError) {
-                return _StateMessage(
-                  message: context.l10n.error(snapshot.error!),
-                  action: context.l10n.text('Try again'),
-                  onPressed: _refresh,
-                );
-              }
-              final lists = snapshot.data!;
-              return Column(
-                children: [
-                  TabBar(
-                    controller: _tabs,
-                    tabs: [
-                      Tab(text: context.l10n.text('Workout plans')),
-                      Tab(text: context.l10n.text('Nutrition plans')),
-                    ],
-                  ),
-                  Expanded(
-                    child: TabBarView(
-                      controller: _tabs,
-                      children: [
-                        _planList(context, lists.$1, true),
-                        _planList(context, lists.$2, false),
-                      ],
+  void _handleBack(BuildContext context) {
+    if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    } else {
+      context.navGo(AppRoutes.trainerTrainees);
+    }
+  }
+
+  Widget _buildTraineeHeader(BuildContext context) {
+    final l10n = context.l10n;
+    final tokens = context.tokens;
+    final rawName = (widget.trainee['full_name'] as String?)?.trim() ?? '';
+    final name = rawName.isEmpty ? l10n.text('Trainee') : rawName;
+    final email = (widget.trainee['email'] as String?)?.trim() ?? '';
+    final isActive = widget.trainee['is_active'] != false;
+
+    return Container(
+      key: const ValueKey('trainer-trainee-header'),
+      padding: EdgeInsetsDirectional.fromSTEB(
+        tokens.spacingMd,
+        tokens.spacingSmMd,
+        tokens.spacingMd,
+        tokens.spacingSm,
+      ),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        border: Border(
+          bottom: BorderSide(color: tokens.outline.withValues(alpha: 0.6)),
+        ),
+      ),
+      child: Align(
+        alignment: AlignmentDirectional.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 840),
+          child: Row(
+            children: [
+              UserAvatar(
+                name: name,
+                imageUrl: widget.trainee['avatar_url'] as String?,
+                radius: 22,
+                backgroundColor: tokens.primaryContainer,
+                foregroundColor: tokens.onPrimaryContainer,
+              ),
+              SizedBox(width: tokens.spacingSmMd),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      name,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                  ),
-                ],
-              );
-            },
-          ),
-          floatingActionButton: FloatingActionButton.extended(
-            key: const ValueKey('trainer-create-plan-fab'),
-            onPressed: () => _newPlan(_tabs.index == 0),
-            icon: const Icon(Icons.add),
-            label: Text(context.l10n.text('Create plan')),
+                    if (email.isNotEmpty)
+                      Text(
+                        email,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: tokens.onSurfaceMuted,
+                            ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                  ],
+                ),
+              ),
+              SizedBox(width: tokens.spacingSm),
+              GgStatusChip(
+                label: l10n.text(isActive ? 'Active' : 'Inactive'),
+                tone: isActive ? GgStatusTone.success : GgStatusTone.neutral,
+              ),
+            ],
           ),
         ),
-      );
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final showBack =
+        Navigator.of(context).canPop() || GoRouter.maybeOf(context) != null;
+    final createButtonLabel = l10n.text(
+      _tabs.index == 0 ? 'New workout plan' : 'New nutrition plan',
+    );
+
+    return ScaffoldMessenger(
+      key: _messengerKey,
+      child: Scaffold(
+        appBar: AppBar(
+          leading: showBack
+              ? IconButton(
+                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                  icon: const BackButtonIcon(),
+                  onPressed: () => _handleBack(context),
+                )
+              : null,
+          title: Text(
+            (widget.trainee['full_name'] as String?)?.trim().isNotEmpty == true
+                ? (widget.trainee['full_name'] as String).trim()
+                : l10n.text('Trainee'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          actions: [
+            if (widget.showSettingsAction) ...[
+              IconButton(
+                tooltip: l10n.text('Settings'),
+                icon: const Icon(Icons.settings_outlined),
+                onPressed: () => context.navPush(AppRoutes.settings),
+              ),
+              SizedBox(width: context.tokens.spacingSm),
+            ],
+          ],
+        ),
+        body: Column(
+          children: [
+            _buildTraineeHeader(context),
+            Expanded(
+              child: FutureBuilder<
+                  (List<Map<String, dynamic>>, List<Map<String, dynamic>>)>(
+                future: _plans,
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  if (snapshot.hasError) {
+                    return _StateMessage(
+                      message: l10n.error(snapshot.error!),
+                      action: l10n.text('Try again'),
+                      onPressed: _refresh,
+                    );
+                  }
+                  final lists = snapshot.data!;
+                  return Column(
+                    children: [
+                      TabBar(
+                        controller: _tabs,
+                        tabs: [
+                          Tab(text: l10n.text('Workout plans')),
+                          Tab(text: l10n.text('Nutrition plans')),
+                        ],
+                      ),
+                      Expanded(
+                        child: TabBarView(
+                          controller: _tabs,
+                          children: [
+                            _planList(context, lists.$1, true),
+                            _planList(context, lists.$2, false),
+                          ],
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+        floatingActionButton: FloatingActionButton.extended(
+          key: const ValueKey('trainer-create-plan-fab'),
+          onPressed: () => _newPlan(_tabs.index == 0),
+          icon: const Icon(Icons.add),
+          label: Text(createButtonLabel),
+        ),
+      ),
+    );
+  }
 
   Widget _reorderAndMenu({
     required BuildContext context,
@@ -579,11 +777,14 @@ class _TraineePlanWorkspaceState extends ConsumerState<_TraineePlanWorkspace>
           : RefreshIndicator(
               onRefresh: _refresh,
               child: ListView(
+                key: PageStorageKey<String>(
+                  'trainer-plan-list-${workout ? 'w' : 'n'}-$_id',
+                ),
                 padding: EdgeInsets.fromLTRB(
                   AppTheme.spacingMd,
                   AppTheme.spacingMd,
                   AppTheme.spacingMd,
-                  96 + MediaQuery.paddingOf(context).bottom,
+                  112 + MediaQuery.paddingOf(context).bottom,
                 ),
                 children: [
                   for (final plan in plans)
@@ -599,6 +800,18 @@ class _TraineePlanWorkspaceState extends ConsumerState<_TraineePlanWorkspace>
                             key: PageStorageKey<String>(
                               'plan-${workout ? 'w' : 'n'}-${plan['id']}',
                             ),
+                            initiallyExpanded: _expandedPlanKeys.contains(
+                              '${workout ? 'w' : 'n'}-${plan['id']}',
+                            ),
+                            onExpansionChanged: (expanded) {
+                              final key =
+                                  '${workout ? 'w' : 'n'}-${plan['id']}';
+                              if (expanded) {
+                                _expandedPlanKeys.add(key);
+                              } else {
+                                _expandedPlanKeys.remove(key);
+                              }
+                            },
                             title: Text(
                               (plan['name'] as String?)?.trim().isNotEmpty ==
                                       true
