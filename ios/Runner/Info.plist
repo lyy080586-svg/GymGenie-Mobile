@@ -25,9 +25,9 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>GymGenie uses the camera to take your profile photo.</string>
+	<string>GymGenie uses the camera to take your profile and progress photos.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>GymGenie uses your photo library to choose a profile photo.</string>
+	<string>GymGenie uses your photo library to choose profile and progress photos.</string>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>

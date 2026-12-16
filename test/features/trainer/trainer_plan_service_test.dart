@@ -290,6 +290,32 @@ void main() {
           throwsA(isA<TrainerPlanFailure>()));
     });
   });
+
+  group('Migrated exercises schema projection', () {
+    test('selects only migrated 00001_initial_schema exercises columns', () {
+      expect(
+        TrainerPlanService.exerciseColumns,
+        'id,name,description,image_url,video_url',
+      );
+      expect(
+        TrainerPlanService.workoutPlanSelect,
+        contains('exercise:exercises(id,name,description,image_url,video_url)'),
+      );
+      for (final legacyColumn in const [
+        'muscle_group',
+        'thumbnail_url',
+        'reps',
+        'youtube_url',
+        'exercise_images',
+      ]) {
+        expect(TrainerPlanService.exerciseColumns, isNot(contains(legacyColumn)));
+        expect(
+          TrainerPlanService.workoutPlanSelect,
+          isNot(contains(legacyColumn)),
+        );
+      }
+    });
+  });
 }
 
 const _storedFood = <String, dynamic>{

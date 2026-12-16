@@ -9,7 +9,7 @@ import 'package:gym_genie/core/theme/app_theme.dart';
 import 'package:gym_genie/features/people/presentation/pages/people_page.dart';
 import 'package:gym_genie/features/chat/presentation/pages/chat_page.dart';
 import 'package:gym_genie/features/owner/presentation/pages/owner_overview_page.dart';
-import 'package:gym_genie/features/trainer/presentation/pages/trainer_plans_page.dart';
+import 'package:gym_genie/features/trainer/presentation/pages/trainer_performance_page.dart';
 import 'package:gym_genie/features/trainee/presentation/pages/trainee_foundation_page.dart';
 import 'package:gym_genie/l10n/app_localizations.dart';
 
@@ -127,8 +127,8 @@ List<_Destination> _destinationsFor(String role, AppLocalizations l10n) {
             'Keep your assigned trainees and plans in view.'),
         _Destination('Trainees', Icons.groups_outlined, 'My trainees',
             'Review the trainees assigned to you.'),
-        _Destination('Plans', Icons.assignment_outlined, 'Training plans',
-            'Build plans around the central exercise library.'),
+        _Destination('Reports', Icons.bar_chart_outlined, 'Performance Monitoring',
+            'Track trainee workout adherence, sets, reps, and recent session logs.'),
         _Destination('Chat', Icons.chat_bubble_outline, 'Conversations',
             'Talk with your trainees and gym owner.'),
       ],
@@ -184,7 +184,7 @@ class _RoleDestinationPage extends StatelessWidget {
         onSelect: onSelect,
       );
     }
-    if (role == 'trainer' && index == 2) return const TrainerPlansPage();
+    if (role == 'trainer' && index == 2) return const TrainerPerformancePage();
     if (role == 'trainee' && index <= 2) {
       return TraineeFoundationPage(section: index);
     }
@@ -272,7 +272,7 @@ class _QuickAccess extends StatelessWidget {
             .map((v) => context.l10n.text(v))
             .toList()
         : role == 'trainer'
-            ? ['Trainees', 'Plans', 'Chat']
+            ? ['Trainees', 'Reports', 'Chat']
                 .map((v) => context.l10n.text(v))
                 .toList()
             : ['Workouts', 'Nutrition', 'Progress']

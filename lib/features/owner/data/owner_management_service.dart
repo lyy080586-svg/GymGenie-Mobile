@@ -1,6 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:gym_genie/core/config/env_config.dart';
+import 'package:gym_genie/core/constants/app_constants.dart';
 
 class OwnerWorkflowFailure implements Exception {
   const OwnerWorkflowFailure(
@@ -332,7 +333,7 @@ class OwnerManagementService {
     if (normalizedEmail.isEmpty || !normalizedEmail.contains('@')) {
       throw const OwnerWorkflowFailure('Enter a valid email address.');
     }
-    if (password.length < 8) {
+    if (password.length < AppConstants.passwordMinLength) {
       throw const OwnerWorkflowFailure(
         'The temporary password must contain at least 8 characters.',
       );

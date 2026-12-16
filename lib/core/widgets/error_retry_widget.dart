@@ -7,6 +7,7 @@ library;
 import 'package:flutter/material.dart';
 
 import 'package:gym_genie/core/theme/app_theme.dart';
+import 'package:gym_genie/l10n/app_localizations.dart';
 
 /// Displays an error icon, message, and retry button.
 class ErrorRetryWidget extends StatelessWidget {
@@ -51,7 +52,7 @@ class ErrorRetryWidget extends StatelessWidget {
             ElevatedButton.icon(
               onPressed: onRetry,
               icon: const Icon(Icons.refresh_rounded, size: 20),
-              label: const Text('Retry'),
+              label: Text(context.l10n.text('Retry')),
             ),
           ],
         ),

@@ -1,0 +1,8 @@
+Font Licensing Attribution (SIL Open Font License 1.1)
+
+This application bundles two open-source font families downloaded from Google Fonts:
+1. Inter (Regular 400, Medium 500, SemiBold 600, Bold 700) — Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter)
+2. Noto Sans Arabic (Regular 400, Medium 500, SemiBold 600, Bold 700) — Copyright 2015-2026 Google LLC (https://github.com/notofonts/arabic)
+
+Both font families are licensed under the SIL Open Font License, Version 1.1:
+https://openfontlicense.org/

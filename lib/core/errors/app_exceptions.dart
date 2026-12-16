@@ -86,6 +86,22 @@ class SessionExpiredException extends AppException {
   });
 }
 
+/// Thrown when the password itself was updated successfully, but the follow-up
+/// session refresh or clearing of `must_change_password` failed.
+class PasswordFlagClearException extends AppException {
+  const PasswordFlagClearException({
+    super.message =
+        'Your new password was saved, but finishing your account setup failed. Tap retry to finish without changing your password again.',
+    super.originalError,
+    this.errorCode,
+  });
+
+  final String? errorCode;
+
+  @override
+  List<Object?> get props => [message, originalError, errorCode];
+}
+
 // ── Cache Errors ─────────────────────────────────────────────────────────
 
 /// Thrown when the local cache is empty or invalid.

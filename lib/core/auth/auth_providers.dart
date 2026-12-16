@@ -6,6 +6,8 @@
 /// - [authStreamProvider]: raw Supabase auth state stream
 library;
 
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
@@ -16,12 +18,20 @@ import 'package:gym_genie/core/services/supabase_client_provider.dart';
 // ── Service Provider ────────────────────────────────────────────────────
 
 /// Provides the [AuthService] implementation.
-final authServiceProvider = Provider<AuthService>(
-  (ref) => AuthServiceImpl(
+final authServiceProvider = Provider<AuthService>((ref) {
+  final client = ref.watch(supabaseClientProvider);
+  return AuthServiceImpl(
     ref.watch(supabaseAuthProvider),
-    ref.watch(supabaseClientProvider).functions,
-  ),
-);
+    client.functions,
+    null,
+    null,
+    null,
+    AuthServiceImpl.defaultRequestTimeout,
+    () async {
+      await client.rpc('clear_my_must_change_password');
+    },
+  );
+});
 
 // ── Auth State Stream ───────────────────────────────────────────────────
 
@@ -51,12 +61,18 @@ class AppAuthState {
     this.user,
     this.session,
     this.errorMessage,
+    this.isPasswordRecovery = false,
   });
 
   final AuthStatus status;
   final sb.User? user;
   final sb.Session? session;
   final String? errorMessage;
+
+  /// True when the session arrived via a Supabase password recovery deep link
+  /// ([sb.AuthChangeEvent.passwordRecovery]) and the user still needs to set
+  /// a new password.
+  final bool isPasswordRecovery;
 
   /// Whether the user is fully registered (not anonymous).
   bool get isRegistered =>
@@ -68,17 +84,23 @@ class AppAuthState {
       (user?.appMetadata['must_change_password'] == true) ||
       (user?.userMetadata?['must_change_password'] == true);
 
+  static const Object _unset = Object();
+
   AppAuthState copyWith({
     AuthStatus? status,
     sb.User? user,
     sb.Session? session,
-    String? errorMessage,
+    Object? errorMessage = _unset,
+    bool? isPasswordRecovery,
   }) {
     return AppAuthState(
       status: status ?? this.status,
       user: user ?? this.user,
       session: session ?? this.session,
-      errorMessage: errorMessage ?? this.errorMessage,
+      errorMessage: identical(errorMessage, _unset)
+          ? this.errorMessage
+          : errorMessage as String?,
+      isPasswordRecovery: isPasswordRecovery ?? this.isPasswordRecovery,
     );
   }
 }
@@ -91,6 +113,7 @@ class AuthNotifier extends StateNotifier<AppAuthState> {
   }
 
   final AuthService _authService;
+  StreamSubscription<sb.AuthState>? _authSubscription;
 
   /// Check for an existing session on startup.
   void _init() {
@@ -105,14 +128,18 @@ class AuthNotifier extends StateNotifier<AppAuthState> {
       state = const AppAuthState(status: AuthStatus.unauthenticated);
     }
 
-    // Listen for auth state changes.
-    _authService.authStateChanges.listen((event) {
+    // Listen for auth state changes, including password recovery deep links.
+    _authSubscription = _authService.authStateChanges.listen((event) {
       final session = event.session;
       if (session != null) {
+        final isRecovery = event.event == sb.AuthChangeEvent.passwordRecovery ||
+            (state.isPasswordRecovery &&
+                event.event != sb.AuthChangeEvent.signedIn);
         state = AppAuthState(
           status: AuthStatus.authenticated,
           user: session.user,
           session: session,
+          isPasswordRecovery: isRecovery,
         );
       } else {
         state = const AppAuthState(status: AuthStatus.unauthenticated);
@@ -120,12 +147,23 @@ class AuthNotifier extends StateNotifier<AppAuthState> {
     });
   }
 
-  /// Sign in with email and password.
+  @override
+  void dispose() {
+    unawaited(_authSubscription?.cancel());
+    super.dispose();
+  }
+
+  /// Sign in with email and password. Ignores duplicate requests while loading.
   Future<void> signIn({
     required String email,
     required String password,
   }) async {
-    state = state.copyWith(status: AuthStatus.loading, errorMessage: null);
+    if (state.status == AuthStatus.loading) return;
+    state = state.copyWith(
+      status: AuthStatus.loading,
+      errorMessage: null,
+      isPasswordRecovery: false,
+    );
     final result = await _authService.signIn(
       email: email,
       password: password,
@@ -156,19 +194,56 @@ class AuthNotifier extends StateNotifier<AppAuthState> {
     required String currentPassword,
     required String newPassword,
   }) async {
-    return _authService.changePassword(
+    final result = await _authService.changePassword(
       currentPassword: currentPassword,
       newPassword: newPassword,
     );
+    if (result is ApiSuccess<void>) {
+      _syncCurrentSession(clearPasswordRecovery: true);
+    }
+    return result;
   }
 
   /// Update password directly (e.g. recovery / reset flow).
   Future<ApiResponse<void>> updatePassword({
     required String newPassword,
   }) async {
-    return _authService.updatePassword(
+    final result = await _authService.updatePassword(
       newPassword: newPassword,
     );
+    if (result is ApiSuccess<void>) {
+      _syncCurrentSession(clearPasswordRecovery: true);
+    }
+    return result;
+  }
+
+  /// Retry only Step 2 (session refresh + clearing `must_change_password` flag)
+  /// after the password itself was already updated.
+  Future<ApiResponse<void>> completeMandatoryFlagClear({
+    String? email,
+    String? newPassword,
+  }) async {
+    final result = await _authService.completeMandatoryFlagClear(
+      email: email,
+      newPassword: newPassword,
+    );
+    if (result is ApiSuccess<void>) {
+      _syncCurrentSession(clearPasswordRecovery: true);
+    }
+    return result;
+  }
+
+  void _syncCurrentSession({bool clearPasswordRecovery = false}) {
+    final session = _authService.currentSession;
+    if (session != null) {
+      state = AppAuthState(
+        status: AuthStatus.authenticated,
+        user: _authService.currentUser ?? session.user,
+        session: session,
+        isPasswordRecovery:
+            clearPasswordRecovery ? false : state.isPasswordRecovery,
+      );
+    }
   }
 
   /// Request password reset email.

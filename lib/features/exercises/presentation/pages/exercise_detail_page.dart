@@ -34,22 +34,23 @@ class _ExerciseDetailPageState extends ConsumerState<ExerciseDetailPage> {
 
   @override
   void dispose() {
-    _ytController?.dispose();
+    _ytController?.close();
     super.dispose();
   }
 
   /// Lazily initializes the YouTube player only when needed.
   void _initYouTubePlayer(String url) {
     if (_ytController != null) return;
-    final videoId = YoutubePlayer.convertUrlToId(url);
+    final videoId = YoutubePlayerController.convertUrlToId(url);
     if (videoId == null) return;
 
-    _ytController = YoutubePlayerController(
-      initialVideoId: videoId,
-      flags: const YoutubePlayerFlags(
-        autoPlay: false,
-        mute: false,
+    _ytController = YoutubePlayerController.fromVideoId(
+      videoId: videoId,
+      autoPlay: false,
+      params: const YoutubePlayerParams(
+        mute: true,
         enableCaption: false,
+        showFullscreenButton: true,
       ),
     );
     // Trigger rebuild to show the player.
@@ -178,12 +179,7 @@ class _ExerciseDetailPageState extends ConsumerState<ExerciseDetailPage> {
                     borderRadius: BorderRadius.circular(AppTheme.radiusMd),
                     child: YoutubePlayer(
                       controller: _ytController!,
-                      showVideoProgressIndicator: true,
-                      progressIndicatorColor: context.tokens.primary,
-                      progressColors: ProgressBarColors(
-                        playedColor: context.tokens.primary,
-                        handleColor: context.tokens.primary,
-                      ),
+                      aspectRatio: 16 / 9,
                     ),
                   ),
                 ],

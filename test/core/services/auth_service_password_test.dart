@@ -69,13 +69,13 @@ void main() {
           failure.exception.message, 'The current password you entered is incorrect.');
     });
 
-    test('changePassword rejects weak passwords (< 6 characters)', () async {
+    test('changePassword rejects weak passwords (< 8 characters)', () async {
       when(() => mockAuthService.changePassword(
             currentPassword: 'CurrentPassword123!',
             newPassword: '123',
           )).thenAnswer((_) async => const ApiFailure(
             ValidationException(
-                message: 'Password must be at least 6 characters.'),
+                message: 'Password must be at least 8 characters.'),
           ));
 
       final result = await authNotifier.changePassword(
@@ -86,7 +86,7 @@ void main() {
       expect(result, isA<ApiFailure<void>>());
       final failure = result as ApiFailure<void>;
       expect(
-          failure.exception.message, 'Password must be at least 6 characters.');
+          failure.exception.message, 'Password must be at least 8 characters.');
     });
 
     test(

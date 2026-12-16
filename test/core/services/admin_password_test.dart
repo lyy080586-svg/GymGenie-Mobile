@@ -124,7 +124,7 @@ void main() {
       when(() => mockAuthService.updatePassword(
             newPassword: '123',
           )).thenAnswer((_) async => const ApiFailure(
-            ValidationException(message: 'Password must be at least 6 characters.'),
+            ValidationException(message: 'Password must be at least 8 characters.'),
           ));
 
       final notifier = AuthNotifier(mockAuthService);
@@ -134,7 +134,7 @@ void main() {
 
       expect(result, isA<ApiFailure<void>>());
       final failure = result as ApiFailure<void>;
-      expect(failure.exception.message, 'Password must be at least 6 characters.');
+      expect(failure.exception.message, 'Password must be at least 8 characters.');
     });
 
     test('Sign out action cleanly transitions auth state to unauthenticated', () async {

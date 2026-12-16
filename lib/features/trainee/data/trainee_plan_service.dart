@@ -38,7 +38,7 @@ class TraineePlanService implements TraineePlansReader {
     final rows = await _queryExecutor.fetchPlans(
       table: 'workout_plans',
       columns:
-          'id,trainee_id,trainer_id,name,duration_type,is_active,start_date,end_date,created_at,workout_days(id,workout_plan_id,day_of_week,name,sort_order,workout_plan_exercises(id,workout_day_id,exercise_id,sets,repetitions,sort_order,notes,exercise:exercises(id,name,description)))',
+          'id,trainee_id,trainer_id,name,duration_type,is_active,start_date,end_date,created_at,workout_days(id,workout_plan_id,day_of_week,name,sort_order,workout_plan_exercises(id,workout_day_id,exercise_id,sets,repetitions,sort_order,notes,exercise:exercises(id,name,description,image_url,video_url)))',
       traineeId: _traineeId,
     );
     final plans = List<Map<String, dynamic>>.from(rows);
@@ -58,7 +58,7 @@ class TraineePlanService implements TraineePlansReader {
     final rows = await _queryExecutor.fetchPlans(
       table: 'diet_plans',
       columns:
-          'id,trainee_id,trainer_id,name,daily_calorie_target,daily_protein_target,daily_carbs_target,is_active,start_date,end_date,created_at,diet_plan_meals(id,diet_plan_id,name,sort_order,day_of_week,diet_meal_items(id,meal_id,food_id,quantity_grams,sort_order,food:foods(id,name,calories_per_100g,protein_per_100g,carbs_per_100g)))',
+          'id,trainee_id,trainer_id,name,daily_calorie_target,daily_protein_target,daily_carbs_target,is_active,start_date,end_date,created_at,diet_plan_meals(id,diet_plan_id,name,sort_order,day_of_week,diet_meal_items(id,meal_id,food_id,quantity_grams,sort_order,food:foods(id,name,description,image_url,calories_per_100g,protein_per_100g,carbs_per_100g)))',
       traineeId: _traineeId,
     );
     final plans = List<Map<String, dynamic>>.from(rows);

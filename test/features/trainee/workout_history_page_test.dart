@@ -45,6 +45,72 @@ void main() {
     expect(find.textContaining('Actual reps: 8'), findsOneWidget);
     expect(find.textContaining('Weight (kg): 40.5'), findsOneWidget);
   });
+
+  testWidgets('history renders both Completed and Partial (abandoned) sessions from mapped rows',
+      (tester) async {
+    final mappedPartial = SupabaseWorkoutSessionRepository.mapSessionRow({
+      'id': 'session-partial-1',
+      'workout_plan_id': 'plan-1',
+      'workout_day_id': 'day-1',
+      'plan_name_snapshot': 'Hypertrophy Block',
+      'day_name_snapshot': 'Push Day',
+      'status': 'abandoned',
+      'started_at': '2026-12-15T10:00:00Z',
+      'ended_at': '2026-12-15T10:12:00Z',
+      'completed_at': null,
+      'workout_exercise_logs': [
+        {
+          'id': 'el-1',
+          'exercise_id': 'ex-1',
+          'workout_plan_exercise_id': 'wpe-1',
+          'exercise_name_snapshot': 'Incline Press',
+          'prescribed_sets': 3,
+          'prescribed_repetitions': 10,
+          'status': 'incomplete',
+          'incomplete_reason': 'Completed 1 of 3 sets',
+          'sort_order': 0,
+          'workout_set_logs': [
+            {
+              'id': 'sl-1',
+              'set_number': 1,
+              'target_repetitions': 10,
+              'actual_repetitions': 10,
+              'weight_kg': 35,
+              'is_completed': true,
+            },
+          ],
+        },
+      ],
+    });
+
+    final controller = WorkoutExecutionController(
+      repository: _MultiHistoryRepository([_historySession(), mappedPartial]),
+      localStore: _MemoryWorkoutStore(),
+      traineeId: 'trainee-history-test',
+    );
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        workoutExecutionControllerProvider.overrideWith((ref) => controller),
+      ],
+      child: const MaterialApp(
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: [
+          AppLocalizations.delegate,
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        home: WorkoutHistoryPage(),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Completed'), findsOneWidget);
+    expect(find.text('Partial'), findsOneWidget);
+    expect(find.text('Hypertrophy Block'), findsOneWidget);
+    expect(find.textContaining('Push Day'), findsOneWidget);
+    expect(find.textContaining('1/3 sets'), findsOneWidget);
+  });
 }
 
 WorkoutSession _historySession() => WorkoutSession(
@@ -141,6 +207,14 @@ class _HistoryRepository implements WorkoutSessionRepository {
 
   @override
   Future<List<WorkoutSession>> sessionHistory() async => [_historySession()];
+}
+
+class _MultiHistoryRepository extends _HistoryRepository {
+  _MultiHistoryRepository(this._sessions);
+  final List<WorkoutSession> _sessions;
+
+  @override
+  Future<List<WorkoutSession>> sessionHistory() async => _sessions;
 }
 
 class _MemoryWorkoutStore implements WorkoutLocalStore {

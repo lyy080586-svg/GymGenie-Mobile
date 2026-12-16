@@ -1,15 +1,17 @@
 /// GymGenie — Login Page
 ///
-/// Handles email/password sign-in and guest mode.
-/// Provides navigation to the registration page.
+/// Handles email/password sign-in for gym owners, trainers, and trainees.
 library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:gym_genie/core/auth/auth_providers.dart';
+import 'package:gym_genie/core/constants/app_constants.dart';
+import 'package:gym_genie/core/design_system/design_system.dart';
 import 'package:gym_genie/core/router/app_router.dart';
 import 'package:gym_genie/core/theme/app_theme.dart';
+import 'package:gym_genie/features/auth/presentation/widgets/auth_widgets.dart';
 import 'package:gym_genie/l10n/app_localizations.dart';
 
 class LoginPage extends ConsumerStatefulWidget {
@@ -23,7 +25,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
-  bool _obscurePassword = true;
+  bool _submitting = false;
 
   @override
   void dispose() {
@@ -33,185 +35,169 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   }
 
   Future<void> _handleLogin() async {
+    if (_submitting) return;
+    final authStatus = ref.read(authNotifierProvider).status;
+    if (authStatus == AuthStatus.loading) return;
     if (!_formKey.currentState!.validate()) return;
-    await ref.read(authNotifierProvider.notifier).signIn(
-          email: _emailController.text.trim(),
-          password: _passwordController.text,
-        );
+
+    setState(() => _submitting = true);
+    try {
+      await ref.read(authNotifierProvider.notifier).signIn(
+            email: _emailController.text.trim(),
+            password: _passwordController.text,
+          );
+    } finally {
+      if (mounted) {
+        setState(() => _submitting = false);
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final l10n = context.l10n;
     final authState = ref.watch(authNotifierProvider);
+    final isLoading = _submitting || authState.status == AuthStatus.loading;
 
-    // Navigate on successful auth.
     ref.listen<AppAuthState>(authNotifierProvider, (prev, next) {
       if (next.status == AuthStatus.authenticated) {
         if (next.mustChangePassword) {
-          Navigator.of(context).pushReplacementNamed(
-            AppRoutes.resetPassword,
-            arguments: {'isMandatory': true},
+          context.navReplace(
+            '${AppRoutes.resetPassword}?mandatory=true',
+            extra: const {'isMandatory': true},
           );
+        } else if (next.isPasswordRecovery) {
+          context.navReplace(AppRoutes.resetPassword);
         } else {
-          Navigator.of(context).pushReplacementNamed(AppRoutes.home);
+          context.navReplace(AppRoutes.home);
         }
-      }
-      if (next.errorMessage != null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(context.l10n.error(next.errorMessage!)),
-            backgroundColor: context.tokens.error,
-          ),
-        );
       }
     });
 
-    final isLoading = authState.status == AuthStatus.loading;
-
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(AppTheme.spacingLg),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // Logo
-                  Container(
-                    width: 80,
-                    height: 80,
-                    decoration: BoxDecoration(
-                      gradient: context.tokens.primaryGradient,
-                      borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-                      boxShadow: [
-                        BoxShadow(
-                          color: context.tokens.primary.withOpacity(0.3),
-                          blurRadius: 20,
-                        ),
-                      ],
-                    ),
-                    child: Icon(
-                      Icons.fitness_center_rounded,
-                      size: 40,
-                      color: Colors.white,
-                    ),
-                  ),
-                  const SizedBox(height: AppTheme.spacingLg),
-                  Text(
-                    context.l10n.text('Welcome Back'),
-                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                  ),
-                  const SizedBox(height: AppTheme.spacingSm),
-                  Text(
-                    context.l10n.text('Sign in with the account provided by your gym'),
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: context.tokens.onSurfaceMuted,
-                        ),
-                  ),
-                  const SizedBox(height: AppTheme.spacingXl),
-
-                  // Email field
-                  TextFormField(
-                    controller: _emailController,
-                    keyboardType: TextInputType.emailAddress,
-                    textInputAction: TextInputAction.next,
-                    decoration: InputDecoration(
-                      hintText: context.l10n.text('Email'),
-                      prefixIcon: const Icon(Icons.email_outlined),
-                    ),
-                    validator: (value) {
-                      if (value == null || value.trim().isEmpty) {
-                        return context.l10n.text('Please enter your email');
-                      }
-                      if (!value.contains('@')) {
-                        return context.l10n.text('Please enter a valid email');
-                      }
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: AppTheme.spacingMd),
-
-                  // Password field
-                  TextFormField(
-                    controller: _passwordController,
-                    obscureText: _obscurePassword,
-                    textInputAction: TextInputAction.done,
-                    onFieldSubmitted: (_) => _handleLogin(),
-                    decoration: InputDecoration(
-                      hintText: context.l10n.text('Password'),
-                      prefixIcon: Icon(Icons.lock_outline),
-                      suffixIcon: IconButton(
-                        icon: Icon(
-                          _obscurePassword
-                              ? Icons.visibility_off_outlined
-                              : Icons.visibility_outlined,
-                        ),
-                        onPressed: () {
-                          setState(() => _obscurePassword = !_obscurePassword);
-                        },
+    return GgScaffold(
+      showAppBar: false,
+      constrainBody: false,
+      body: LayoutBuilder(
+        builder: (context, constraints) => SingleChildScrollView(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: constraints.maxHeight),
+            child: Center(
+              child: GgConstrainedContent(
+                maxWidth: 460,
+                padding: EdgeInsetsDirectional.symmetric(
+                  horizontal: tokens.spacingMd,
+                  vertical: tokens.spacingLg,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    AuthHeader(
+                      icon: Icons.fitness_center_rounded,
+                      title: l10n.text('Welcome Back'),
+                      subtitle: l10n.text(
+                        'Sign in with the account provided by your gym',
                       ),
                     ),
-                    validator: (value) {
-                      if (value == null || value.isEmpty) {
-                        return context.l10n.text('Please enter your password');
-                      }
-                      if (value.length < 6) {
-                        return context.l10n.text('Password must be at least 6 characters');
-                      }
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: AppTheme.spacingXs),
-
-                  // Forgot Password link
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton(
-                      onPressed: () => Navigator.of(context).pushNamed(
-                        AppRoutes.forgotPassword,
-                      ),
-                      child: Text(
-                        context.l10n.text('Forgot Password?'),
-                        style: TextStyle(
-                          color: context.tokens.primary,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: AppTheme.spacingSm),
-
-                  // Sign In button
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton(
-                      onPressed: isLoading ? null : _handleLogin,
-                      child: isLoading
-                          ? const SizedBox(
-                              height: 20,
-                              width: 20,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
+                    SizedBox(height: tokens.spacingLg),
+                    GgCard(
+                      padding: EdgeInsetsDirectional.all(tokens.spacingLg),
+                      child: Form(
+                        key: _formKey,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (authState.errorMessage != null) ...[
+                              AuthInlineBanner.fromError(
+                                context,
+                                authState.errorMessage!,
+                                key: const ValueKey('login-error-banner'),
                               ),
-                            )
-                          : Text(context.l10n.text('Sign In')),
+                              SizedBox(height: tokens.spacingMd),
+                            ],
+                            GgTextField(
+                              controller: _emailController,
+                              label: l10n.text('Email'),
+                              hint: l10n.text('Email example'),
+                              prefixIcon: Icons.email_outlined,
+                              keyboardType: TextInputType.emailAddress,
+                              textInputAction: TextInputAction.next,
+                              forceLtr: true,
+                              enabled: !isLoading,
+                              autofillHints: const [AutofillHints.email],
+                              validator: (value) {
+                                if (value == null || value.trim().isEmpty) {
+                                  return l10n.text('Please enter your email');
+                                }
+                                if (!isValidAuthEmail(value)) {
+                                  return l10n.text(
+                                    'Please enter a valid email',
+                                  );
+                                }
+                                return null;
+                              },
+                            ),
+                            SizedBox(height: tokens.spacingMd),
+                            GgPasswordField(
+                              controller: _passwordController,
+                              label: l10n.text('Password'),
+                              textInputAction: TextInputAction.done,
+                              enabled: !isLoading,
+                              autofillHints: const [AutofillHints.password],
+                              onFieldSubmitted: (_) => _handleLogin(),
+                              validator: (value) {
+                                if (value == null || value.isEmpty) {
+                                  return l10n.text(
+                                    'Please enter your password',
+                                  );
+                                }
+                                if (value.length <
+                                    AppConstants.passwordMinLength) {
+                                  return l10n.text(
+                                    'Password must be at least 8 characters.',
+                                  );
+                                }
+                                return null;
+                              },
+                            ),
+                            SizedBox(height: tokens.spacingXs),
+                            Align(
+                              alignment: AlignmentDirectional.centerEnd,
+                              child: GgButton(
+                                label: l10n.text('Forgot Password?'),
+                                variant: GgButtonVariant.ghost,
+                                onPressed: isLoading
+                                    ? null
+                                    : () => context.navPush(
+                                          AppRoutes.forgotPassword,
+                                        ),
+                              ),
+                            ),
+                            SizedBox(height: tokens.spacingSm),
+                            GgButton(
+                              label: l10n.text('Sign In'),
+                              isLoading: isLoading,
+                              expand: true,
+                              onPressed: _handleLogin,
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: AppTheme.spacingMd),
-
-                  const SizedBox(height: AppTheme.spacingMd),
-                  Text(
-                    context.l10n.text('Gym Owner accounts are created by your gym. Ask your owner if you need access.'),
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
+                    SizedBox(height: tokens.spacingMd),
+                    Text(
+                      l10n.text(
+                        'Gym Owner accounts are created by your gym. Ask your owner if you need access.',
+                      ),
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: tokens.onSurfaceMuted,
+                          ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

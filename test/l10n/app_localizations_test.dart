@@ -1,7 +1,11 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gym_genie/features/trainer/data/trainer_plan_service.dart';
 import 'package:gym_genie/l10n/app_localizations.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
   testWidgets('English catalog and LTR direction are loaded', (tester) async {
@@ -52,6 +56,61 @@ void main() {
         Directionality.of(
             tester.element(find.text('1 خطة تمارين · 2 خطتا تغذية'))),
         TextDirection.rtl);
+  });
+
+  test('Arabic and English exerciseCount pluralization follows CLDR rules',
+      () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final ar = await AppLocalizations.delegate.load(const Locale('ar'));
+    final en = await AppLocalizations.delegate.load(const Locale('en'));
+
+    expect(ar.exerciseCount(0), 'لا توجد تمارين');
+    expect(ar.exerciseCount(1), 'تمرين واحد');
+    expect(ar.exerciseCount(2), 'تمرينان');
+    expect(ar.exerciseCount(3), '3 تمارين');
+    expect(ar.exerciseCount(10), '10 تمارين');
+    expect(ar.exerciseCount(11), '11 تمرينًا');
+    expect(ar.exerciseCount(100), '100 تمرين');
+
+    expect(en.exerciseCount(0), '0 exercises');
+    expect(en.exerciseCount(1), '1 exercise');
+    expect(en.exerciseCount(2), '2 exercises');
+  });
+
+  test('AppLocalizations.error maps specific failures and reserves network text for offline errors',
+      () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final ar = await AppLocalizations.delegate.load(const Locale('ar'));
+
+    expect(
+      ar.error(
+        const TrainerPlanFailure(
+          'This trainee is not actively assigned to you.',
+        ),
+      ),
+      'هذا المتدرب غير معيّن لك حاليًا.',
+    );
+
+    expect(
+      ar.error(const PostgrestException(message: 'rls', code: '42501')),
+      'ليس لديك صلاحية لتنفيذ هذا الإجراء.',
+    );
+
+    expect(
+      ar.error(const PostgrestException(message: 'missing', code: 'PGRST204')),
+      'قاعدة البيانات على الخادم لا تدعم هذا الإجراء بعد.',
+    );
+
+    expect(
+      ar.error(const SocketException('Failed host lookup')),
+      'تعذر الاتصال بالإنترنت. تحقق من اتصالك وحاول مرة أخرى.',
+    );
+
+    // Unknown non-network error must NOT claim a connection issue.
+    expect(
+      ar.error(StateError('unexpected_bug')),
+      'حدث خطأ أثناء تنفيذ الطلب. يرجى المحاولة مرة أخرى.',
+    );
   });
 }
 

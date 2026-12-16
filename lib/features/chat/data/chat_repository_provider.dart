@@ -1,13 +1,18 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:gym_genie/core/auth/auth_providers.dart';
 import 'package:gym_genie/core/services/supabase_client_provider.dart';
 
 import 'chat_repository.dart';
 
 final chatRepositoryProvider = Provider<ChatRepository>((ref) {
+  ref.watch(chatCurrentUserIdProvider);
   return SupabaseChatRepository(ref.watch(supabaseClientProvider));
 });
 
-final chatCurrentUserIdProvider = Provider<String?>(
-  (ref) => ref.watch(supabaseClientProvider).auth.currentUser?.id,
-);
+final chatCurrentUserIdProvider = Provider<String?>((ref) {
+  final authUserId = ref.watch(
+    authNotifierProvider.select((state) => state.user?.id),
+  );
+  return authUserId ?? ref.watch(supabaseClientProvider).auth.currentUser?.id;
+});

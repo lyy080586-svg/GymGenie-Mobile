@@ -10,6 +10,7 @@ import 'package:image_picker/image_picker.dart';
 
 import 'package:gym_genie/core/auth/auth_providers.dart';
 import 'package:gym_genie/core/auth/profile_provider.dart';
+import 'package:gym_genie/core/constants/app_constants.dart';
 import 'package:gym_genie/core/network/api_response.dart';
 import 'package:gym_genie/core/preferences/app_preferences.dart';
 import 'package:gym_genie/core/router/app_router.dart';
@@ -50,6 +51,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   Future<void> _handleChangePassword() async {
+    if (_isSubmitting) return;
     if (!_formKey.currentState!.validate()) return;
 
     final currentPassword = _currentPasswordController.text;
@@ -57,55 +59,84 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final confirmPassword = _confirmPasswordController.text;
 
     if (newPassword == currentPassword) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(context.l10n.text(
-            'New password cannot be the same as your current password.',
-          )),
-          backgroundColor: context.tokens.error,
-        ),
-      );
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          AppTheme.feedbackSnackBar(
+            context,
+            message: context.l10n.text(
+              'New password cannot be the same as your current password.',
+            ),
+            isError: true,
+          ),
+        );
       return;
     }
 
     if (newPassword != confirmPassword) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(context.l10n.text('New passwords do not match.')),
-          backgroundColor: context.tokens.error,
-        ),
-      );
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          AppTheme.feedbackSnackBar(
+            context,
+            message: context.l10n.text('New passwords do not match.'),
+            isError: true,
+          ),
+        );
       return;
     }
 
     setState(() => _isSubmitting = true);
 
-    final result = await ref.read(authNotifierProvider.notifier).changePassword(
-          currentPassword: currentPassword,
-          newPassword: newPassword,
-        );
+    try {
+      final result = await ref
+          .read(authNotifierProvider.notifier)
+          .changePassword(
+            currentPassword: currentPassword,
+            newPassword: newPassword,
+          );
 
-    if (!mounted) return;
-    setState(() => _isSubmitting = false);
+      if (!mounted) return;
 
-    switch (result) {
-      case ApiSuccess():
-        _currentPasswordController.clear();
-        _newPasswordController.clear();
-        _confirmPasswordController.clear();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(context.l10n.text('Password updated successfully.')),
-            backgroundColor: context.tokens.success,
+      switch (result) {
+        case ApiSuccess():
+          _currentPasswordController.clear();
+          _newPasswordController.clear();
+          _confirmPasswordController.clear();
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              AppTheme.feedbackSnackBar(
+                context,
+                message: context.l10n.text('Password updated successfully.'),
+              ),
+            );
+        case ApiFailure(:final exception):
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              AppTheme.feedbackSnackBar(
+                context,
+                message: context.l10n.error(exception),
+                isError: true,
+              ),
+            );
+      }
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          AppTheme.feedbackSnackBar(
+            context,
+            message: context.l10n.error(error),
+            isError: true,
           ),
         );
-      case ApiFailure(:final exception):
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(context.l10n.error(exception.message)),
-            backgroundColor: context.tokens.error,
-          ),
-        );
+    } finally {
+      if (mounted) {
+        setState(() => _isSubmitting = false);
+      }
     }
   }
 
@@ -251,10 +282,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   void _showPhotoMessage(String message, {bool isError = false}) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(context.l10n.text(message)),
-        backgroundColor:
-            isError ? context.tokens.error : context.tokens.success,
+      AppTheme.feedbackSnackBar(
+        context,
+        message: context.l10n.text(message),
+        isError: isError,
       ),
     );
   }
@@ -411,9 +442,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(AppTheme.spacingMd),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+          child: Align(
+            alignment: AlignmentDirectional.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 840),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
               // ── Profile Card ─────────────────────────────────────────
               Container(
                 width: double.infinity,
@@ -435,7 +470,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                           foregroundColor: Colors.white,
                         ),
                         if (_isUploadingPhoto)
-                          Positioned.fill(
+                          const Positioned.fill(
                             child: CircleAvatar(
                               backgroundColor: Colors.black54,
                               child: SizedBox.square(
@@ -482,7 +517,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                               vertical: 3,
                             ),
                             decoration: BoxDecoration(
-                              color: context.tokens.primary.withOpacity(0.12),
+                              color: context.tokens.primaryContainer,
                               borderRadius:
                                   BorderRadius.circular(AppTheme.radiusSm),
                             ),
@@ -491,7 +526,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
-                                color: context.tokens.primary,
+                                color: context.tokens.onPrimaryContainer,
                               ),
                             ),
                           ),
@@ -517,6 +552,69 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   label: Text(context.l10n.text('Edit profile information')),
                 ),
               ),
+              if (role == 'trainee') ...[
+                const SizedBox(height: AppTheme.spacingMd),
+                Material(
+                  color: context.tokens.surface,
+                  borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                  child: InkWell(
+                    key: const ValueKey('settings-edit-personal-data-tile'),
+                    borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                    onTap: () => context.navPush(AppRoutes.editPersonalData),
+                    child: Padding(
+                      padding: const EdgeInsets.all(AppTheme.spacingMd),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              color: context.tokens.primaryContainer,
+                              borderRadius:
+                                  BorderRadius.circular(AppTheme.radiusSm),
+                            ),
+                            child: Icon(
+                              Icons.monitor_weight_outlined,
+                              color: context.tokens.onPrimaryContainer,
+                            ),
+                          ),
+                          const SizedBox(width: AppTheme.spacingMd),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  context.l10n.text('Edit personal data'),
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .titleMedium
+                                      ?.copyWith(fontWeight: FontWeight.w600),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  context.l10n.text(
+                                    'Height, weight, date of birth, goal & notes',
+                                  ),
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .bodySmall
+                                      ?.copyWith(
+                                        color: context.tokens.onSurfaceMuted,
+                                      ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            color: context.tokens.onSurfaceMuted,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: AppTheme.spacingLg),
 
               Text(
@@ -562,6 +660,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                         labelText: context.l10n.text('Theme'),
                       ),
                       items: [
+                        DropdownMenuItem(
+                          value: ThemeMode.system,
+                          child: Text(context.l10n.text('System')),
+                        ),
                         DropdownMenuItem(
                           value: ThemeMode.light,
                           child: Text(context.l10n.text('Light')),
@@ -689,9 +791,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                             return context.l10n
                                 .text('Please enter a new password');
                           }
-                          if (value.length < 6) {
-                            return context.l10n
-                                .text('Password must be at least 6 characters');
+                          if (value.length < AppConstants.passwordMinLength) {
+                            return context.l10n.text(
+                              'Password must be at least 8 characters.',
+                            );
                           }
                           return null;
                         },
@@ -736,12 +839,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                           onPressed:
                               _isSubmitting ? null : _handleChangePassword,
                           child: _isSubmitting
-                              ? const SizedBox(
+                              ? SizedBox(
                                   height: 20,
                                   width: 20,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
-                                    color: Colors.white,
+                                    color: context.tokens.onSurfaceMuted,
                                   ),
                                 )
                               : Text(context.l10n.text('Update Password')),
@@ -758,16 +861,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   onPressed: () async {
                     await ref.read(authNotifierProvider.notifier).signOut();
                     if (!context.mounted) return;
-                    Navigator.of(context).pushNamedAndRemoveUntil(
-                      AppRoutes.login,
-                      (route) => false,
-                    );
+                    context.navGo(AppRoutes.login);
                   },
                   icon: const Icon(Icons.logout),
                   label: Text(context.l10n.text('Sign out')),
                 ),
               ),
             ],
+          ),
+            ),
           ),
         ),
       ),
