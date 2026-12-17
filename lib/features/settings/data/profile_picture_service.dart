@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gym_genie/core/constants/app_constants.dart';
+import 'package:gym_genie/core/auth/session_cleanup.dart';
 import 'package:gym_genie/core/services/supabase_client_provider.dart';
 import 'package:gym_genie/core/utils/app_logger.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -25,6 +26,7 @@ abstract interface class ProfilePictureBackend {
   Future<void> uploadAvatar(String path, Uint8List bytes, String mimeType);
   String publicAvatarUrl(String path);
   Future<String?> updateAvatarUrl(String userId, String url);
+  Future<void> clearAvatarUrl(String userId);
   Future<String?> readAvatarUrl(String userId);
   Future<void> removeAvatar(String path);
 }
@@ -59,6 +61,16 @@ class SupabaseProfilePictureBackend implements ProfilePictureBackend {
         .select('avatar_url')
         .single();
     return row['avatar_url'] as String?;
+  }
+
+  @override
+  Future<void> clearAvatarUrl(String userId) async {
+    await _client
+        .from('profiles')
+        .update({'avatar_url': null})
+        .eq('id', userId)
+        .select('avatar_url')
+        .single();
   }
 
   @override
@@ -189,6 +201,28 @@ class ProfilePictureService {
     return newAvatarUrl;
   }
 
+  /// Clears `profiles.avatar_url` first so the UI never points to a deleted
+  /// object, then removes the user's owned avatar object best-effort.
+  Future<void> removeCurrentPhoto({
+    required String userId,
+    required String? previousAvatarUrl,
+  }) async {
+    if (_backend.authenticatedUserId != userId) {
+      throw const AuthException('Sign in to update your profile photo.');
+    }
+
+    try {
+      await _backend.clearAvatarUrl(userId);
+    } catch (error) {
+      throw ProfilePictureUpdateException(error);
+    }
+
+    final oldPath = _ownedAvatarPath(previousAvatarUrl, userId);
+    if (oldPath != null) {
+      await _removeBestEffort(oldPath);
+    }
+  }
+
   static String? _ownedAvatarPath(String? avatarUrl, String userId) {
     if (avatarUrl == null || avatarUrl.isEmpty) return null;
     final uri = Uri.tryParse(avatarUrl);
@@ -217,6 +251,9 @@ class ProfilePictureUpdateException implements Exception {
   final Object? cause;
 }
 
-final profilePictureServiceProvider = Provider<ProfilePictureService>((ref) =>
-    ProfilePictureService(
-        SupabaseProfilePictureBackend(ref.watch(supabaseClientProvider))));
+final profilePictureServiceProvider = Provider<ProfilePictureService>((ref) {
+  watchSessionUserId(ref);
+  return ProfilePictureService(
+    SupabaseProfilePictureBackend(ref.watch(supabaseClientProvider)),
+  );
+});

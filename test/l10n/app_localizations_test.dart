@@ -21,7 +21,7 @@ void main() {
     expect(find.text('Leave group'), findsOneWidget);
     expect(find.text('Remove conversation from my list'), findsOneWidget);
     expect(find.text('Remove conversation?'), findsOneWidget);
-    expect(find.text('Edit profile information'), findsOneWidget);
+    expect(find.text('My profile'), findsOneWidget);
     expect(find.text('Date of birth'), findsOneWidget);
     expect(find.text('1 workout plan · 2 nutrition plans'), findsOneWidget);
     expect(find.text('0 workout plans · 2 nutrition plans'), findsOneWidget);
@@ -46,7 +46,7 @@ void main() {
     expect(find.text('مغادرة المجموعة'), findsOneWidget);
     expect(find.text('إزالة المحادثة من قائمتي'), findsOneWidget);
     expect(find.text('هل تريد إزالة المحادثة؟'), findsOneWidget);
-    expect(find.text('تعديل معلومات الملف الشخصي'), findsOneWidget);
+    expect(find.text('الملف الشخصي'), findsOneWidget);
     expect(find.text('تاريخ الميلاد'), findsOneWidget);
     expect(find.text('1 خطة تمارين · 2 خطتا تغذية'), findsOneWidget);
     expect(find.text('لا توجد خطط تمارين · 2 خطتا تغذية'), findsOneWidget);
@@ -139,7 +139,7 @@ class _LocalizedHarness extends StatelessWidget {
               Text(context.l10n.text('Leave group')),
               Text(context.l10n.text('Remove conversation from my list')),
               Text(context.l10n.text('Remove conversation?')),
-              Text(context.l10n.text('Edit profile information')),
+              Text(context.l10n.text('My profile')),
               Text(context.l10n.text('Date of birth')),
               Text(context.l10n.text('{day} totals',
                   values: {'day': context.l10n.text('Monday')})),

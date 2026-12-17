@@ -8,9 +8,11 @@ library;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:shimmer/shimmer.dart';
 
+import 'package:gym_genie/core/auth/session_cleanup.dart';
 import 'package:gym_genie/core/design_system/design_system.dart';
 import 'package:gym_genie/core/theme/app_theme.dart';
 import 'package:gym_genie/features/trainer/domain/trainer_monitoring_models.dart';
@@ -357,7 +359,7 @@ class _PhotoSlotCard extends StatelessWidget {
   }
 }
 
-class _SignedPhotoImage extends StatelessWidget {
+class _SignedPhotoImage extends ConsumerWidget {
   const _SignedPhotoImage({
     required this.item,
     required this.fit,
@@ -370,7 +372,7 @@ class _SignedPhotoImage extends StatelessWidget {
       imageBuilder;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     if (imageBuilder != null) {
       return imageBuilder!(context, item);
     }
@@ -381,9 +383,17 @@ class _SignedPhotoImage extends StatelessWidget {
       return _PhotoLoadFallback(message: l10n.text('Photo unavailable'));
     }
 
+    final viewerId = watchSessionUserIdFromWidget(ref) ?? 'anonymous';
+    final cacheManager = ref.watch(progressPhotosCacheManagerProvider);
+
     return CachedNetworkImage(
       imageUrl: url,
-      cacheKey: 'trainer-progress-${item.id}-${item.storagePath}',
+      cacheKey: trainerProgressPhotoCacheKey(
+        viewerId: viewerId,
+        photoId: item.id,
+        storagePath: item.storagePath,
+      ),
+      cacheManager: cacheManager,
       fit: fit,
       memCacheWidth: 1080,
       placeholder: (_, __) => Shimmer.fromColors(

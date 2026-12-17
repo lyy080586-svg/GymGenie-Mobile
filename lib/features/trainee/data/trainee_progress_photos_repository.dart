@@ -3,6 +3,8 @@ import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
+import 'package:gym_genie/core/auth/auth_providers.dart';
+import 'package:gym_genie/core/auth/session_cleanup.dart';
 import 'package:gym_genie/core/constants/app_constants.dart';
 import 'package:gym_genie/core/services/supabase_client_provider.dart';
 import 'package:gym_genie/core/utils/app_logger.dart';
@@ -86,25 +88,33 @@ class SupabaseTraineeProgressPhotosRepository
     implements TraineeProgressPhotosRepository {
   SupabaseTraineeProgressPhotosRepository(
     this._client, {
+    String? expectedUserId,
     String Function()? generateUuid,
-  }) : _generateUuid = generateUuid ?? _defaultUuidV4;
+  })  : _expectedUserId = expectedUserId?.trim(),
+        _generateUuid = generateUuid ?? _defaultUuidV4;
 
   static const int signedUrlTtlSeconds = 300; // 5 minutes
   static const Uuid _uuid = Uuid();
   static String _defaultUuidV4() => _uuid.v4();
 
   final SupabaseClient _client;
+  final String? _expectedUserId;
   final String Function() _generateUuid;
 
   @override
   bool get isConfigured => true;
 
   String _requireUserId() {
-    final uid = _client.auth.currentUser?.id;
-    if (uid == null || uid.trim().isEmpty) {
+    final uid = _client.auth.currentUser?.id.trim();
+    if (uid == null || uid.isEmpty) {
       throw const AuthException('Sign in to manage your progress photos.');
     }
-    return uid.trim();
+    if (_expectedUserId != null &&
+        _expectedUserId.isNotEmpty &&
+        uid != _expectedUserId) {
+      throw const AuthException('Session changed. Please reload.');
+    }
+    return uid;
   }
 
   @override
@@ -263,13 +273,21 @@ final progressPhotoPickerProvider = Provider<ProgressPhotoPicker>(
 
 final traineeProgressPhotosRepositoryProvider =
     Provider<TraineeProgressPhotosRepository>((ref) {
+  final authUserId = watchSessionUserId(ref);
+  final authStatus = watchSessionAuthStatus(ref);
+  if (authStatus == AuthStatus.unauthenticated) {
+    return const UninitializedTraineeProgressPhotosRepository();
+  }
   try {
     final client = ref.watch(supabaseClientProvider);
-    final uid = client.auth.currentUser?.id;
-    if (uid == null || uid.trim().isEmpty) {
+    final uid = (authUserId ?? client.auth.currentUser?.id)?.trim();
+    if (uid == null || uid.isEmpty) {
       return const UninitializedTraineeProgressPhotosRepository();
     }
-    return SupabaseTraineeProgressPhotosRepository(client);
+    return SupabaseTraineeProgressPhotosRepository(
+      client,
+      expectedUserId: uid,
+    );
   } catch (_) {
     return const UninitializedTraineeProgressPhotosRepository();
   }

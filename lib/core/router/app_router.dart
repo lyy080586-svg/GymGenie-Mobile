@@ -14,7 +14,8 @@ import 'package:gym_genie/features/auth/presentation/pages/reset_password_page.d
 import 'package:gym_genie/features/exercises/presentation/pages/exercise_detail_page.dart';
 import 'package:gym_genie/features/exercises/presentation/pages/exercise_list_page.dart';
 import 'package:gym_genie/features/home/presentation/pages/home_page.dart';
-import 'package:gym_genie/features/settings/presentation/pages/edit_personal_data_page.dart';
+import 'package:gym_genie/features/settings/presentation/pages/change_password_page.dart';
+import 'package:gym_genie/features/settings/presentation/pages/profile_page.dart';
 import 'package:gym_genie/features/settings/presentation/pages/settings_page.dart';
 import 'package:gym_genie/features/splash/presentation/pages/splash_page.dart';
 import 'package:gym_genie/features/trainer/presentation/pages/trainer_performance_page.dart';
@@ -28,6 +29,10 @@ abstract final class AppRoutes {
   static const String resetPassword = '/reset-password';
   static const String home = '/home';
   static const String settings = '/settings';
+  static const String profile = '/settings/profile';
+  static const String changePassword = '/settings/change-password';
+
+  /// Legacy path kept only to redirect to [profile].
   static const String editPersonalData = '/settings/personal-data';
   static const String exerciseList = '/exercises';
   static const String exerciseDetail = '/exercises/detail';
@@ -138,8 +143,12 @@ abstract final class AppRouter {
       case AppRoutes.settings:
         return _slide(const SettingsPage());
 
+      case AppRoutes.profile:
       case AppRoutes.editPersonalData:
-        return _slide(const EditPersonalDataPage());
+        return _slide(const ProfilePage());
+
+      case AppRoutes.changePassword:
+        return _slide(const ChangePasswordPage());
 
       case AppRoutes.trainerReports:
         return _slide(const TrainerPerformancePage());

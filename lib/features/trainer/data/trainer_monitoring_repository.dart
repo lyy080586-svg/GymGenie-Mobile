@@ -13,6 +13,7 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:gym_genie/core/auth/session_cleanup.dart';
 import 'package:gym_genie/core/constants/app_constants.dart';
 import 'package:gym_genie/core/errors/app_exceptions.dart' as app;
 import 'package:gym_genie/core/errors/exception_mapper.dart';
@@ -249,10 +250,10 @@ class SupabaseTrainerMonitoringRepository
 
     final signedUrls = await Future.wait<String?>([
       mapped.before != null
-          ? _createSignedUrl(mapped.before!.storagePath)
+          ? _createSignedUrl(mapped.before!.storagePath, traineeId: traineeId)
           : Future.value(null),
       mapped.after != null
-          ? _createSignedUrl(mapped.after!.storagePath)
+          ? _createSignedUrl(mapped.after!.storagePath, traineeId: traineeId)
           : Future.value(null),
     ]);
 
@@ -264,14 +265,21 @@ class SupabaseTrainerMonitoringRepository
 
   /// Creates an ephemeral short-lived signed URL (5 minutes) from the private
   /// `progress-photos` bucket. Never persisted to local storage.
-  Future<String?> _createSignedUrl(String storagePath) async {
-    if (!TrainerProgressPhotoMapper.isValidStoragePath(storagePath)) {
+  Future<String?> _createSignedUrl(
+    String storagePath, {
+    required String traineeId,
+  }) async {
+    final cleanPath = storagePath.trim();
+    final cleanTraineeId = traineeId.trim();
+    if (!TrainerProgressPhotoMapper.isValidStoragePath(cleanPath) ||
+        cleanTraineeId.isEmpty ||
+        !cleanPath.toLowerCase().startsWith('${cleanTraineeId.toLowerCase()}/')) {
       return null;
     }
     try {
       final url = await _client.storage
           .from(AppConstants.progressPhotosBucket)
-          .createSignedUrl(storagePath.trim(), signedUrlTtlSeconds)
+          .createSignedUrl(cleanPath, signedUrlTtlSeconds)
           .timeout(_requestTimeout);
       return url.trim().isEmpty ? null : url.trim();
     } catch (e) {
@@ -290,18 +298,23 @@ class SupabaseTrainerMonitoringRepository
 }
 
 final trainerMonitoringRepositoryProvider =
-    Provider<TrainerMonitoringRepository>(
-  (ref) => SupabaseTrainerMonitoringRepository(
+    Provider<TrainerMonitoringRepository>((ref) {
+  watchSessionUserId(ref);
+  return SupabaseTrainerMonitoringRepository(
     ref.watch(supabaseClientProvider),
-  ),
-);
+  );
+});
 
 /// Loads the currently signed-in trainer's assigned trainees.
 final trainerAssignedTraineesProvider =
     FutureProvider.autoDispose<List<AssignedTraineeSummary>>((ref) async {
+  watchSessionUserId(ref);
   return ref.watch(trainerMonitoringRepositoryProvider).fetchAssignedTrainees();
 });
 
 /// Shared selected trainee ID remembered across Trainer Performance Monitoring
-/// and Trainer Progress Photos during the session.
-final selectedTrainerTraineeIdProvider = StateProvider<String?>((ref) => null);
+/// and Trainer Progress Photos during the session, reset on logout/user switch.
+final selectedTrainerTraineeIdProvider = StateProvider<String?>((ref) {
+  watchSessionUserId(ref);
+  return null;
+});

@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import 'package:gym_genie/core/auth/session_cleanup.dart';
 import 'package:gym_genie/core/design_system/design_system.dart';
 import 'package:gym_genie/core/router/app_router.dart';
 import 'package:gym_genie/core/theme/app_theme.dart';
@@ -39,13 +40,39 @@ class TrainerProgressPhotosPage extends ConsumerStatefulWidget {
 
 class _TrainerProgressPhotosPageState
     extends ConsumerState<TrainerProgressPhotosPage> {
+  String? _activeViewerId;
   String? _loadedTraineeId;
+  int _photoRequestSeq = 0;
   bool _isLoadingPhotos = false;
   Object? _photosError;
   TrainerProgressPhotoPair _photos = TrainerProgressPhotoPair.empty;
 
+  void _resetForViewerChange(String? nextViewerId) {
+    if (_activeViewerId == nextViewerId) return;
+    _activeViewerId = nextViewerId;
+    _photoRequestSeq++;
+    _loadedTraineeId = null;
+    _isLoadingPhotos = false;
+    _photosError = null;
+    _photos = TrainerProgressPhotoPair.empty;
+  }
+
   void _syncSelectedTrainee(List<AssignedTraineeSummary> trainees) {
-    if (trainees.isEmpty) return;
+    if (trainees.isEmpty) {
+      if (_loadedTraineeId != null || _photos.hasAny || _photosError != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          setState(() {
+            _photoRequestSeq++;
+            _loadedTraineeId = null;
+            _isLoadingPhotos = false;
+            _photosError = null;
+            _photos = TrainerProgressPhotoPair.empty;
+          });
+        });
+      }
+      return;
+    }
     final current = ref.read(selectedTrainerTraineeIdProvider);
     final validCurrent =
         current != null && trainees.any((t) => t.id == current);
@@ -65,8 +92,10 @@ class _TrainerProgressPhotosPageState
   }
 
   Future<void> _loadPhotos(String traineeId) async {
+    final requestSeq = ++_photoRequestSeq;
     setState(() {
       _loadedTraineeId = traineeId;
+      _photos = TrainerProgressPhotoPair.empty;
       _isLoadingPhotos = true;
       _photosError = null;
     });
@@ -75,7 +104,11 @@ class _TrainerProgressPhotosPageState
       final pair = await ref
           .read(trainerMonitoringRepositoryProvider)
           .fetchProgressPhotos(traineeId);
-      if (!mounted || _loadedTraineeId != traineeId) return;
+      if (!mounted ||
+          _photoRequestSeq != requestSeq ||
+          _loadedTraineeId != traineeId) {
+        return;
+      }
       setState(() {
         _photos = pair;
         _isLoadingPhotos = false;
@@ -86,7 +119,11 @@ class _TrainerProgressPhotosPageState
         error: e,
         stackTrace: st,
       );
-      if (!mounted || _loadedTraineeId != traineeId) return;
+      if (!mounted ||
+          _photoRequestSeq != requestSeq ||
+          _loadedTraineeId != traineeId) {
+        return;
+      }
       setState(() {
         _photos = TrainerProgressPhotoPair.empty;
         _photosError = e;
@@ -128,6 +165,7 @@ class _TrainerProgressPhotosPageState
 
   @override
   Widget build(BuildContext context) {
+    _resetForViewerChange(watchSessionUserIdFromWidget(ref));
     final l10n = context.l10n;
     final tokens = context.tokens;
     final traineesAsync = ref.watch(trainerAssignedTraineesProvider);

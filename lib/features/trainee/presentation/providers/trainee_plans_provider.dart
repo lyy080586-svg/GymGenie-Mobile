@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:gym_genie/core/auth/session_cleanup.dart';
 import 'package:gym_genie/features/trainee/data/trainee_plan_service.dart';
 
 class TraineePlansSnapshot {
@@ -19,6 +20,7 @@ class TraineePlansNotifier
   Future<TraineePlansSnapshot> build() => _fetch();
 
   Future<TraineePlansSnapshot> _fetch() async {
+    watchSessionUserId(ref);
     final reader = ref.watch(traineePlansReaderProvider);
     final results = await Future.wait([
       reader.workoutPlans(),

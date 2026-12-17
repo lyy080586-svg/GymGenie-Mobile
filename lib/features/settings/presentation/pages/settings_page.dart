@@ -1,24 +1,36 @@
 /// GymGenie — Settings Page
 ///
-/// Provides profile overview and security settings (Settings -> Security -> Change Password)
-/// for all authenticated roles (Owner, Trainer, Trainee).
+/// Presentation layer for the Settings screen across all authenticated roles
+/// (Owner, Trainer, Trainee):
+/// - Gradient hero header with 96 dp ringed avatar, camera picker, role badge,
+///   Edit action, and 3 trainee body-stat tiles (Height, Weight, Goal).
+/// - Animated profile completion banner (shown only when fields are missing).
+/// - Color-accented sections: Account (primary), Preferences (theme-derived
+///   purple with language pill + inline Light/Dark/System segmented control),
+///   and Support & about (green/success).
+/// - Outlined error-colored Log out button with confirmation dialog and app
+///   version caption below.
+/// - Responsive two-column layout on widths >= 900 dp; centered <= 600 dp
+///   single column on narrow screens.
 library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:image_picker/image_picker.dart';
 
 import 'package:gym_genie/core/auth/auth_providers.dart';
 import 'package:gym_genie/core/auth/profile_provider.dart';
 import 'package:gym_genie/core/constants/app_constants.dart';
-import 'package:gym_genie/core/network/api_response.dart';
+import 'package:gym_genie/core/design_system/design_system.dart';
 import 'package:gym_genie/core/preferences/app_preferences.dart';
 import 'package:gym_genie/core/router/app_router.dart';
-import 'package:gym_genie/core/services/supabase_client_provider.dart';
 import 'package:gym_genie/core/theme/app_theme.dart';
-import 'package:gym_genie/core/widgets/user_avatar.dart';
-import 'package:gym_genie/features/settings/data/profile_picture_service.dart';
-import 'package:gym_genie/features/settings/data/profile_information_service.dart';
+import 'package:gym_genie/features/settings/data/trainee_personal_data_service.dart';
+import 'package:gym_genie/features/settings/presentation/widgets/profile_completion_banner.dart';
+import 'package:gym_genie/features/settings/presentation/widgets/profile_photo_picker.dart';
+import 'package:gym_genie/features/settings/presentation/widgets/settings_hero.dart';
+import 'package:gym_genie/features/settings/presentation/widgets/settings_row.dart';
+import 'package:gym_genie/features/settings/presentation/widgets/settings_section.dart';
+import 'package:gym_genie/features/settings/presentation/widgets/theme_segmented_control.dart';
 import 'package:gym_genie/l10n/app_localizations.dart';
 
 class SettingsPage extends ConsumerStatefulWidget {
@@ -28,395 +40,242 @@ class SettingsPage extends ConsumerStatefulWidget {
   ConsumerState<SettingsPage> createState() => _SettingsPageState();
 }
 
-class _SettingsPageState extends ConsumerState<SettingsPage> {
-  final _formKey = GlobalKey<FormState>();
-  final _currentPasswordController = TextEditingController();
-  final _newPasswordController = TextEditingController();
-  final _confirmPasswordController = TextEditingController();
+class _SettingsPageState extends ConsumerState<SettingsPage>
+    with SingleTickerProviderStateMixin {
+  static const double _wideBreakpoint = 900;
 
-  bool _obscureCurrent = true;
-  bool _obscureNew = true;
-  bool _obscureConfirm = true;
-  bool _isSubmitting = false;
-  bool _isChoosingPhoto = false;
+  late final AnimationController _entranceController;
+  bool _entranceStarted = false;
   bool _isUploadingPhoto = false;
-  bool _isEditingProfile = false;
+  bool _isSigningOut = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _entranceController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 520),
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_entranceStarted) {
+      _entranceStarted = true;
+      if (MediaQuery.disableAnimationsOf(context)) {
+        _entranceController.value = 1.0;
+      } else {
+        _entranceController.forward();
+      }
+    }
+  }
 
   @override
   void dispose() {
-    _currentPasswordController.dispose();
-    _newPasswordController.dispose();
-    _confirmPasswordController.dispose();
+    _entranceController.dispose();
     super.dispose();
   }
 
-  Future<void> _handleChangePassword() async {
-    if (_isSubmitting) return;
-    if (!_formKey.currentState!.validate()) return;
+  Widget _staggered(int step, Widget child) {
+    if (MediaQuery.disableAnimationsOf(context)) return child;
 
-    final currentPassword = _currentPasswordController.text;
-    final newPassword = _newPasswordController.text;
-    final confirmPassword = _confirmPasswordController.text;
+    final start = (step * 0.11).clamp(0.0, 0.55);
+    final end = (start + 0.45).clamp(0.0, 1.0);
+    final animation = CurvedAnimation(
+      parent: _entranceController,
+      curve: Interval(start, end, curve: Curves.easeOutCubic),
+    );
 
-    if (newPassword == currentPassword) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          AppTheme.feedbackSnackBar(
-            context,
-            message: context.l10n.text(
-              'New password cannot be the same as your current password.',
-            ),
-            isError: true,
-          ),
-        );
-      return;
-    }
-
-    if (newPassword != confirmPassword) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          AppTheme.feedbackSnackBar(
-            context,
-            message: context.l10n.text('New passwords do not match.'),
-            isError: true,
-          ),
-        );
-      return;
-    }
-
-    setState(() => _isSubmitting = true);
-
-    try {
-      final result = await ref
-          .read(authNotifierProvider.notifier)
-          .changePassword(
-            currentPassword: currentPassword,
-            newPassword: newPassword,
-          );
-
-      if (!mounted) return;
-
-      switch (result) {
-        case ApiSuccess():
-          _currentPasswordController.clear();
-          _newPasswordController.clear();
-          _confirmPasswordController.clear();
-          ScaffoldMessenger.of(context)
-            ..hideCurrentSnackBar()
-            ..showSnackBar(
-              AppTheme.feedbackSnackBar(
-                context,
-                message: context.l10n.text('Password updated successfully.'),
-              ),
-            );
-        case ApiFailure(:final exception):
-          ScaffoldMessenger.of(context)
-            ..hideCurrentSnackBar()
-            ..showSnackBar(
-              AppTheme.feedbackSnackBar(
-                context,
-                message: context.l10n.error(exception),
-                isError: true,
-              ),
-            );
-      }
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          AppTheme.feedbackSnackBar(
-            context,
-            message: context.l10n.error(error),
-            isError: true,
-          ),
-        );
-    } finally {
-      if (mounted) {
-        setState(() => _isSubmitting = false);
-      }
-    }
-  }
-
-  Future<void> _chooseProfilePhoto(Map<String, dynamic>? profile) async {
-    if (_isChoosingPhoto || _isUploadingPhoto || profile == null) return;
-    setState(() => _isChoosingPhoto = true);
-    try {
-      final source = await showModalBottomSheet<ImageSource>(
-        context: context,
-        showDragHandle: true,
-        builder: (sheetContext) => SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                title: Text(context.l10n.text('Choose a profile photo')),
-                titleTextStyle: Theme.of(context).textTheme.titleMedium,
-              ),
-              ListTile(
-                leading: const Icon(Icons.photo_library_outlined),
-                title: Text(context.l10n.text('Choose from gallery')),
-                onTap: () => Navigator.pop(sheetContext, ImageSource.gallery),
-              ),
-              ListTile(
-                leading: const Icon(Icons.camera_alt_outlined),
-                title: Text(context.l10n.text('Take a photo')),
-                onTap: () => Navigator.pop(sheetContext, ImageSource.camera),
-              ),
-              const SizedBox(height: AppTheme.spacingSm),
-            ],
-          ),
-        ),
-      );
-      if (source == null || !mounted) return;
-
-      final image = await ImagePicker().pickImage(
-        source: source,
-        maxWidth: 2048,
-        maxHeight: 2048,
-        imageQuality: 90,
-      );
-      if (image == null || !mounted) return;
-      final bytes = await image.readAsBytes();
-      final service = ref.read(profilePictureServiceProvider);
-      try {
-        ProfilePictureService.validateImage(bytes);
-      } on ProfileImageValidationException catch (error) {
-        _showPhotoMessage(_validationMessage(error.issue), isError: true);
-        return;
-      }
-      if (!mounted) return;
-
-      final accepted = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: Text(dialogContext.l10n.text('Preview profile photo')),
-          content: SizedBox(
-            width: MediaQuery.sizeOf(dialogContext).width * .65,
-            child: AspectRatio(
-              aspectRatio: 1,
-              child: ClipOval(
-                child: Image.memory(
-                  bytes,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => const Icon(Icons.broken_image),
-                ),
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: Text(dialogContext.l10n.text('Cancel')),
-            ),
-            FilledButton.icon(
-              onPressed: () => Navigator.pop(dialogContext, true),
-              icon: const Icon(Icons.check),
-              label: Text(dialogContext.l10n.text('Use photo')),
-            ),
-          ],
-        ),
-      );
-      if (accepted != true || !mounted) return;
-
-      final userId = profile['id'] as String?;
-      if (userId == null || userId.isEmpty) {
-        _showPhotoMessage('Profile photo could not be updated.', isError: true);
-        return;
-      }
-      setState(() => _isUploadingPhoto = true);
-      try {
-        await service.uploadAndUpdate(
-          userId: userId,
-          bytes: bytes,
-          previousAvatarUrl: profile['avatar_url'] as String?,
-        );
-        if (!mounted) return;
-        ref.invalidate(currentProfileProvider);
-        _showPhotoMessage('Profile photo updated.');
-      } on ProfilePictureUpdateException {
-        if (mounted) {
-          _showPhotoMessage(
-            'The profile photo update could not be confirmed. Refresh your profile before trying again.',
-            isError: true,
-          );
-        }
-      } catch (_) {
-        if (mounted) {
-          _showPhotoMessage(
-            'Could not upload the profile photo. Check your connection and try again.',
-            isError: true,
-          );
-        }
-      } finally {
-        if (mounted) setState(() => _isUploadingPhoto = false);
-      }
-    } on ProfileImageValidationException catch (error) {
-      if (mounted) {
-        _showPhotoMessage(_validationMessage(error.issue), isError: true);
-      }
-    } catch (_) {
-      if (mounted) {
-        _showPhotoMessage(
-          'Could not select a photo. Check permissions and try again.',
-          isError: true,
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _isChoosingPhoto = false);
-    }
-  }
-
-  String _validationMessage(ProfileImageValidationIssue issue) =>
-      switch (issue) {
-        ProfileImageValidationIssue.empty =>
-          'The selected image is empty. Choose another photo.',
-        ProfileImageValidationIssue.tooLarge =>
-          'Image must be 5 MB or smaller.',
-        ProfileImageValidationIssue.unsupportedFormat =>
-          'Use a JPEG, PNG, WebP, or GIF image.',
-      };
-
-  void _showPhotoMessage(String message, {bool isError = false}) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      AppTheme.feedbackSnackBar(
-        context,
-        message: context.l10n.text(message),
-        isError: isError,
+    return FadeTransition(
+      opacity: animation,
+      child: SlideTransition(
+        position: Tween<Offset>(
+          begin: const Offset(0, 0.04),
+          end: Offset.zero,
+        ).animate(animation),
+        child: child,
       ),
     );
   }
 
-  Future<void> _editProfile(Map<String, dynamic> profile) async {
-    if (_isEditingProfile) return;
-    final nameController = TextEditingController(
-      text: profile['full_name'] as String? ?? '',
+  Future<void> _handleAvatarTap(Map<String, dynamic>? profile) async {
+    if (_isUploadingPhoto || profile == null) return;
+    await ProfilePhotoPicker.showAndHandle(
+      context: context,
+      ref: ref,
+      profile: profile,
+      onUploadingChanged: (uploading) {
+        if (mounted) setState(() => _isUploadingPhoto = uploading);
+      },
     );
-    final phoneController = TextEditingController(
-      text: profile['phone'] as String? ?? '',
-    );
-    final formKey = GlobalKey<FormState>();
-    var saving = false;
-    String? errorMessage;
-    setState(() => _isEditingProfile = true);
+  }
 
-    try {
-      final updated = await showDialog<bool>(
-        context: context,
-        barrierDismissible: false,
-        builder: (dialogContext) => StatefulBuilder(
-          builder: (context, setDialogState) => AlertDialog(
-            title: Text(context.l10n.text('Edit profile information')),
-            content: Form(
-              key: formKey,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextFormField(
-                      controller: nameController,
-                      textCapitalization: TextCapitalization.words,
-                      decoration: InputDecoration(
-                        labelText: context.l10n.text('Full name'),
+  Future<void> _showLanguagePicker(
+    String currentLanguage,
+    AppPreferencesController controller,
+  ) async {
+    final l10n = context.l10n;
+    final tokens = context.tokens;
+    final palette = SettingsSectionPalette.of(
+      context,
+      SettingsSectionAccent.preferences,
+    );
+
+    final selected = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      useSafeArea: true,
+      backgroundColor: tokens.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(tokens.radiusXl),
+        ),
+      ),
+      builder: (sheetContext) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: EdgeInsetsDirectional.only(bottom: tokens.spacingSm),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: EdgeInsetsDirectional.fromSTEB(
+                  tokens.spacingMd,
+                  tokens.spacingXs,
+                  tokens.spacingMd,
+                  tokens.spacingSm,
+                ),
+                child: Text(
+                  l10n.text('Language'),
+                  style: Theme.of(sheetContext).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
                       ),
-                      validator: (value) =>
-                          value == null || value.trim().isEmpty
-                              ? context.l10n.text('Enter your full name.')
-                              : value.trim().length > 120
-                                  ? context.l10n.text('Name is too long.')
-                                  : null,
-                    ),
-                    const SizedBox(height: AppTheme.spacingSm),
-                    TextFormField(
-                      controller: phoneController,
-                      keyboardType: TextInputType.phone,
-                      textDirection: TextDirection.ltr,
-                      decoration: InputDecoration(
-                        labelText: context.l10n.text('Phone (optional)'),
-                      ),
-                      validator: (value) {
-                        final phoneError =
-                            ProfileInformationService.validatePhone(
-                          value ?? '',
-                        );
-                        return phoneError == null
-                            ? null
-                            : context.l10n.text(phoneError);
-                      },
-                    ),
-                    if (errorMessage != null) ...[
-                      const SizedBox(height: AppTheme.spacingSm),
-                      Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: Text(
-                          context.l10n.error(errorMessage!),
-                          style: TextStyle(color: context.tokens.error),
-                        ),
-                      ),
-                    ],
-                  ],
                 ),
               ),
-            ),
-            actions: [
-              TextButton(
-                onPressed:
-                    saving ? null : () => Navigator.pop(dialogContext, false),
-                child: Text(context.l10n.text('Cancel')),
+              _LanguageOptionTile(
+                key: const ValueKey('language-option-en'),
+                icon: Icons.language_rounded,
+                title: l10n.text('English'),
+                selected: currentLanguage == 'en',
+                accentColor: palette.accent,
+                onTap: () => Navigator.pop(sheetContext, 'en'),
               ),
-              FilledButton(
-                onPressed: saving
-                    ? null
-                    : () async {
-                        if (!formKey.currentState!.validate()) return;
-                        setDialogState(() {
-                          saving = true;
-                          errorMessage = null;
-                        });
-                        try {
-                          await ProfileInformationService(
-                            ref.read(supabaseClientProvider),
-                          ).updateCurrentUser(
-                            originalFullName:
-                                profile['full_name'] as String? ?? '',
-                            originalPhone: profile['phone'] as String? ?? '',
-                            fullName: nameController.text,
-                            phone: phoneController.text,
-                          );
-                          if (dialogContext.mounted) {
-                            Navigator.pop(dialogContext, true);
-                          }
-                        } catch (error) {
-                          setDialogState(() {
-                            saving = false;
-                            errorMessage = error is ProfileInformationException
-                                ? error.message
-                                : 'Profile information could not be saved.';
-                          });
-                        }
-                      },
-                child: saving
-                    ? const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : Text(context.l10n.text('Save')),
+              _LanguageOptionTile(
+                key: const ValueKey('language-option-ar'),
+                icon: Icons.translate_rounded,
+                title: l10n.text('Arabic'),
+                selected: currentLanguage == 'ar',
+                accentColor: palette.accent,
+                onTap: () => Navigator.pop(sheetContext, 'ar'),
               ),
             ],
           ),
         ),
-      );
-      if (updated == true && mounted) {
-        ref.invalidate(currentProfileProvider);
-        _showPhotoMessage('Profile information updated.');
-      }
+      ),
+    );
+
+    if (selected != null && selected != currentLanguage) {
+      await controller.setLanguage(selected);
+    }
+  }
+
+  Future<void> _showInfoSheet({
+    required String title,
+    required List<({IconData icon, String heading, String body})> items,
+  }) async {
+    final tokens = context.tokens;
+    final textTheme = Theme.of(context).textTheme;
+    final supportPalette = SettingsSectionPalette.of(
+      context,
+      SettingsSectionAccent.support,
+    );
+
+    await GgBottomSheet.show<void>(
+      context: context,
+      title: title,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) SizedBox(height: tokens.spacingMd),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: supportPalette.iconContainer,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    items[i].icon,
+                    size: 18,
+                    color: supportPalette.onIconContainer,
+                  ),
+                ),
+                SizedBox(width: tokens.spacingSmMd),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        items[i].heading,
+                        style: textTheme.titleSmall?.copyWith(
+                          color: tokens.onSurface,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      SizedBox(height: tokens.spacingXs),
+                      Text(
+                        items[i].body,
+                        style: textTheme.bodySmall?.copyWith(
+                          color: tokens.onSurfaceMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ],
+          SizedBox(height: tokens.spacingLg),
+          GgButton(
+            label: context.l10n.text('Close'),
+            variant: GgButtonVariant.secondary,
+            expand: true,
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _confirmSignOut() async {
+    if (_isSigningOut) return;
+    final l10n = context.l10n;
+    final confirmed = await GgConfirmDialog.show(
+      context: context,
+      title: l10n.text('Log out?'),
+      message: l10n.text(
+        'You will need to sign in again to access your plans and messages.',
+      ),
+      confirmLabel: l10n.text('Log out'),
+      cancelLabel: l10n.text('Cancel'),
+      isDestructive: true,
+    );
+    if (!confirmed || !mounted) return;
+
+    setState(() => _isSigningOut = true);
+    try {
+      await ref.read(authNotifierProvider.notifier).signOut();
+      if (!mounted) return;
+      context.navGo(AppRoutes.login);
     } finally {
-      nameController.dispose();
-      phoneController.dispose();
-      if (mounted) setState(() => _isEditingProfile = false);
+      if (mounted) setState(() => _isSigningOut = false);
     }
   }
 
@@ -426,453 +285,354 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final profile = ref.watch(currentProfileProvider).valueOrNull;
     final preferences = ref.watch(appPreferencesProvider);
     final preferenceController = ref.read(appPreferencesProvider.notifier);
-    final email = profile?['email'] as String? ?? 'No email';
-    final fullName = profile?['full_name'] as String? ?? email;
+    final l10n = context.l10n;
+    final tokens = context.tokens;
+
+    final email = (profile?['email'] as String?)?.trim() ?? '';
+    final fullName =
+        (profile?['full_name'] as String?)?.trim().isNotEmpty == true
+            ? (profile!['full_name'] as String).trim()
+            : (email.isNotEmpty ? email : l10n.text('GymGenie member'));
     final role = profile?['role'] as String?;
+    final isTrainee = role == 'trainee';
+
+    final traineeData = isTrainee
+        ? ref.watch(traineePersonalDataProvider).valueOrNull
+        : null;
 
     final roleLabel = switch (role) {
-      'owner' => context.l10n.text('Gym Owner'),
-      'trainer' => context.l10n.text('Certified Trainer'),
-      'trainee' => context.l10n.text('Trainee'),
-      _ => context.l10n.text('GymGenie member'),
+      'owner' => l10n.text('Gym Owner'),
+      'trainer' => l10n.text('Certified Trainer'),
+      'trainee' => l10n.text('Trainee'),
+      _ => l10n.text('GymGenie member'),
     };
 
-    return Scaffold(
-      appBar: AppBar(title: Text(context.l10n.text('Settings'))),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(AppTheme.spacingMd),
-          child: Align(
-            alignment: AlignmentDirectional.topCenter,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 840),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-              // ── Profile Card ─────────────────────────────────────────
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(AppTheme.spacingMd),
-                decoration: BoxDecoration(
-                  color: context.tokens.surface,
-                  borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+    final languageValue = preferences.language == 'ar'
+        ? l10n.text('Arabic')
+        : l10n.text('English');
+
+    final completion = ProfileCompletionSummary.compute(
+      profile: profile,
+      traineeData: traineeData,
+      isTrainee: isTrainee,
+    );
+
+    void openProfile() => context.navPush(AppRoutes.profile);
+
+    final heroWidget = _staggered(
+      0,
+      SettingsHero(
+        fullName: fullName,
+        email: email,
+        roleLabel: roleLabel,
+        avatarUrl: profile?['avatar_url'] as String?,
+        isUploadingPhoto: _isUploadingPhoto,
+        isTrainee: isTrainee,
+        traineeData: traineeData,
+        onTapProfile: openProfile,
+        onTapAvatar: () => _handleAvatarTap(profile),
+      ),
+    );
+
+    final completionWidget = completion.totalCount > 0 && !completion.isComplete
+        ? _staggered(
+            1,
+            ProfileCompletionBanner(
+              summary: completion,
+              onCompleteProfile: openProfile,
+            ),
+          )
+        : null;
+
+    final accountSection = _staggered(
+      2,
+      SettingsSection(
+        title: l10n.text('Account'),
+        accent: SettingsSectionAccent.account,
+        children: [
+          SettingsRow(
+            key: const ValueKey('settings-my-profile-tile'),
+            icon: Icons.person_outline_rounded,
+            title: l10n.text('My profile'),
+            subtitle: l10n.text(
+              isTrainee
+                  ? 'Account details, body stats & fitness goal'
+                  : 'Name, phone number & profile photo',
+            ),
+            accent: SettingsSectionAccent.account,
+            onTap: openProfile,
+          ),
+          SettingsRow(
+            key: const ValueKey('settings-change-password-tile'),
+            icon: Icons.lock_outline_rounded,
+            title: l10n.text('Change Password'),
+            subtitle: l10n.text('Update your account password'),
+            accent: SettingsSectionAccent.account,
+            onTap: () => context.navPush(AppRoutes.changePassword),
+          ),
+        ],
+      ),
+    );
+
+    final preferencesSection = _staggered(
+      3,
+      SettingsSection(
+        title: l10n.text('Preferences'),
+        accent: SettingsSectionAccent.preferences,
+        children: [
+          SettingsRow(
+            key: const ValueKey('settings-language-tile'),
+            icon: Icons.language_rounded,
+            title: l10n.text('Language'),
+            value: languageValue,
+            valueAsPill: true,
+            accent: SettingsSectionAccent.preferences,
+            onTap: () => _showLanguagePicker(
+              preferences.language,
+              preferenceController,
+            ),
+          ),
+          ThemeSegmentedControl(
+            selectedMode: preferences.themeMode,
+            onChanged: preferenceController.setTheme,
+          ),
+        ],
+      ),
+    );
+
+    final supportSection = _staggered(
+      4,
+      SettingsSection(
+        title: l10n.text('Support & about'),
+        accent: SettingsSectionAccent.support,
+        children: [
+          SettingsRow(
+            key: const ValueKey('settings-help-tile'),
+            icon: Icons.help_outline_rounded,
+            title: l10n.text('Help'),
+            subtitle: l10n.text('Need assistance or have a question?'),
+            accent: SettingsSectionAccent.support,
+            onTap: () => _showInfoSheet(
+              title: l10n.text('Help'),
+              items: [
+                (
+                  icon: Icons.chat_bubble_outline_rounded,
+                  heading: l10n.text('Training & plan questions'),
+                  body: l10n.text(
+                    'Reach out to your assigned trainer directly from the Chat tab for workout or nutrition adjustments.',
+                  ),
                 ),
-                child: Row(
-                  children: [
-                    Stack(
-                      alignment: AlignmentDirectional.bottomEnd,
-                      children: [
-                        UserAvatar(
-                          name: fullName,
-                          imageUrl: profile?['avatar_url'] as String?,
-                          radius: 34,
-                          backgroundColor: context.tokens.primary,
-                          foregroundColor: Colors.white,
-                        ),
-                        if (_isUploadingPhoto)
-                          const Positioned.fill(
-                            child: CircleAvatar(
-                              backgroundColor: Colors.black54,
-                              child: SizedBox.square(
-                                dimension: 22,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2.5,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ),
-                          ),
-                        IconButton.filledTonal(
-                          tooltip: context.l10n.text('Change profile photo'),
-                          visualDensity: VisualDensity.compact,
-                          style: IconButton.styleFrom(
-                            minimumSize: const Size(36, 36),
-                            padding: const EdgeInsets.all(8),
-                          ),
-                          onPressed: _isChoosingPhoto || _isUploadingPhoto
-                              ? null
-                              : () => _chooseProfilePhoto(profile),
-                          icon: const Icon(Icons.camera_alt_outlined, size: 17),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(width: AppTheme.spacingMd),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            fullName,
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleMedium
-                                ?.copyWith(fontWeight: FontWeight.w600),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          const SizedBox(height: AppTheme.spacingXs),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: context.tokens.primaryContainer,
-                              borderRadius:
-                                  BorderRadius.circular(AppTheme.radiusSm),
-                            ),
-                            child: Text(
-                              roleLabel,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: context.tokens.onPrimaryContainer,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: AppTheme.spacingLg),
-              Align(
-                alignment: AlignmentDirectional.centerEnd,
-                child: OutlinedButton.icon(
-                  onPressed: profile == null || _isEditingProfile
-                      ? null
-                      : () => _editProfile(profile),
-                  icon: _isEditingProfile
-                      ? const SizedBox.square(
-                          dimension: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.edit_outlined),
-                  label: Text(context.l10n.text('Edit profile information')),
-                ),
-              ),
-              if (role == 'trainee') ...[
-                const SizedBox(height: AppTheme.spacingMd),
-                Material(
-                  color: context.tokens.surface,
-                  borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-                  child: InkWell(
-                    key: const ValueKey('settings-edit-personal-data-tile'),
-                    borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-                    onTap: () => context.navPush(AppRoutes.editPersonalData),
-                    child: Padding(
-                      padding: const EdgeInsets.all(AppTheme.spacingMd),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 44,
-                            height: 44,
-                            decoration: BoxDecoration(
-                              color: context.tokens.primaryContainer,
-                              borderRadius:
-                                  BorderRadius.circular(AppTheme.radiusSm),
-                            ),
-                            child: Icon(
-                              Icons.monitor_weight_outlined,
-                              color: context.tokens.onPrimaryContainer,
-                            ),
-                          ),
-                          const SizedBox(width: AppTheme.spacingMd),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  context.l10n.text('Edit personal data'),
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .titleMedium
-                                      ?.copyWith(fontWeight: FontWeight.w600),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  context.l10n.text(
-                                    'Height, weight, date of birth, goal & notes',
-                                  ),
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .bodySmall
-                                      ?.copyWith(
-                                        color: context.tokens.onSurfaceMuted,
-                                      ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Icon(
-                            Icons.chevron_right_rounded,
-                            color: context.tokens.onSurfaceMuted,
-                          ),
-                        ],
-                      ),
-                    ),
+                (
+                  icon: Icons.support_agent_outlined,
+                  heading: l10n.text('Account & subscription support'),
+                  body: l10n.text(
+                    'Contact your gym owner for membership renewals, account activation, or password resets.',
                   ),
                 ),
               ],
-              const SizedBox(height: AppTheme.spacingLg),
-
-              Text(
-                context.l10n.text('Appearance & language'),
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-              ),
-              const SizedBox(height: AppTheme.spacingMd),
-              Container(
-                padding: const EdgeInsets.all(AppTheme.spacingMd),
-                decoration: BoxDecoration(
-                  color: context.tokens.surface,
-                  borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-                ),
-                child: Column(
-                  children: [
-                    DropdownButtonFormField<String>(
-                      initialValue: preferences.language,
-                      decoration: InputDecoration(
-                        labelText: context.l10n.text('Language'),
-                      ),
-                      items: [
-                        DropdownMenuItem(
-                          value: 'en',
-                          child: Text(context.l10n.text('English')),
-                        ),
-                        DropdownMenuItem(
-                          value: 'ar',
-                          child: Text(context.l10n.text('Arabic')),
-                        ),
-                      ],
-                      onChanged: (value) {
-                        if (value != null) {
-                          preferenceController.setLanguage(value);
-                        }
-                      },
-                    ),
-                    const SizedBox(height: AppTheme.spacingMd),
-                    DropdownButtonFormField<ThemeMode>(
-                      initialValue: preferences.themeMode,
-                      decoration: InputDecoration(
-                        labelText: context.l10n.text('Theme'),
-                      ),
-                      items: [
-                        DropdownMenuItem(
-                          value: ThemeMode.system,
-                          child: Text(context.l10n.text('System')),
-                        ),
-                        DropdownMenuItem(
-                          value: ThemeMode.light,
-                          child: Text(context.l10n.text('Light')),
-                        ),
-                        DropdownMenuItem(
-                          value: ThemeMode.dark,
-                          child: Text(context.l10n.text('Dark')),
-                        ),
-                      ],
-                      onChanged: (value) {
-                        if (value != null) preferenceController.setTheme(value);
-                      },
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: AppTheme.spacingLg),
-
-              // ── Security Section: Change Password ───────────────────
-              Text(
-                context.l10n.text('Security'),
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-              ),
-              const SizedBox(height: AppTheme.spacingXs),
-              Text(
-                context.l10n.text('Settings → Security → Change Password'),
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: context.tokens.onSurfaceMuted,
-                    ),
-              ),
-              const SizedBox(height: AppTheme.spacingMd),
-
-              Container(
-                padding: const EdgeInsets.all(AppTheme.spacingMd),
-                decoration: BoxDecoration(
-                  color: context.tokens.surface,
-                  borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-                ),
-                child: Form(
-                  key: _formKey,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.lock_reset_rounded,
-                            color: context.tokens.primary,
-                            size: 22,
-                          ),
-                          const SizedBox(width: AppTheme.spacingSm),
-                          Text(
-                            context.l10n.text('Change Password'),
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleMedium
-                                ?.copyWith(fontWeight: FontWeight.bold),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: AppTheme.spacingXs),
-                      Text(
-                        context.l10n.text(
-                            'Update your password securely. You must provide your current password for verification.'),
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: context.tokens.onSurfaceMuted,
-                            ),
-                      ),
-                      const SizedBox(height: AppTheme.spacingMd),
-
-                      // Current Password
-                      TextFormField(
-                        controller: _currentPasswordController,
-                        obscureText: _obscureCurrent,
-                        textInputAction: TextInputAction.next,
-                        decoration: InputDecoration(
-                          labelText: context.l10n.text('Current Password'),
-                          prefixIcon: const Icon(Icons.lock_outline),
-                          suffixIcon: IconButton(
-                            icon: Icon(
-                              _obscureCurrent
-                                  ? Icons.visibility_off_outlined
-                                  : Icons.visibility_outlined,
-                            ),
-                            onPressed: () {
-                              setState(
-                                  () => _obscureCurrent = !_obscureCurrent);
-                            },
-                          ),
-                        ),
-                        validator: (value) {
-                          if (value == null || value.isEmpty) {
-                            return context.l10n
-                                .text('Please enter your current password');
-                          }
-                          return null;
-                        },
-                      ),
-                      const SizedBox(height: AppTheme.spacingMd),
-
-                      // New Password
-                      TextFormField(
-                        controller: _newPasswordController,
-                        obscureText: _obscureNew,
-                        textInputAction: TextInputAction.next,
-                        decoration: InputDecoration(
-                          labelText: context.l10n.text('New Password'),
-                          prefixIcon: const Icon(Icons.lock_outline),
-                          suffixIcon: IconButton(
-                            icon: Icon(
-                              _obscureNew
-                                  ? Icons.visibility_off_outlined
-                                  : Icons.visibility_outlined,
-                            ),
-                            onPressed: () {
-                              setState(() => _obscureNew = !_obscureNew);
-                            },
-                          ),
-                        ),
-                        validator: (value) {
-                          if (value == null || value.isEmpty) {
-                            return context.l10n
-                                .text('Please enter a new password');
-                          }
-                          if (value.length < AppConstants.passwordMinLength) {
-                            return context.l10n.text(
-                              'Password must be at least 8 characters.',
-                            );
-                          }
-                          return null;
-                        },
-                      ),
-                      const SizedBox(height: AppTheme.spacingMd),
-
-                      // Confirm New Password
-                      TextFormField(
-                        controller: _confirmPasswordController,
-                        obscureText: _obscureConfirm,
-                        textInputAction: TextInputAction.done,
-                        onFieldSubmitted: (_) => _handleChangePassword(),
-                        decoration: InputDecoration(
-                          labelText: context.l10n.text('Confirm New Password'),
-                          prefixIcon: const Icon(Icons.lock_outline),
-                          suffixIcon: IconButton(
-                            icon: Icon(
-                              _obscureConfirm
-                                  ? Icons.visibility_off_outlined
-                                  : Icons.visibility_outlined,
-                            ),
-                            onPressed: () {
-                              setState(
-                                  () => _obscureConfirm = !_obscureConfirm);
-                            },
-                          ),
-                        ),
-                        validator: (value) {
-                          if (value == null || value.isEmpty) {
-                            return context.l10n
-                                .text('Please confirm your new password');
-                          }
-                          return null;
-                        },
-                      ),
-                      const SizedBox(height: AppTheme.spacingLg),
-
-                      // Submit Button
-                      SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton(
-                          onPressed:
-                              _isSubmitting ? null : _handleChangePassword,
-                          child: _isSubmitting
-                              ? SizedBox(
-                                  height: 20,
-                                  width: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: context.tokens.onSurfaceMuted,
-                                  ),
-                                )
-                              : Text(context.l10n.text('Update Password')),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: AppTheme.spacingLg),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: () async {
-                    await ref.read(authNotifierProvider.notifier).signOut();
-                    if (!context.mounted) return;
-                    context.navGo(AppRoutes.login);
-                  },
-                  icon: const Icon(Icons.logout),
-                  label: Text(context.l10n.text('Sign out')),
-                ),
-              ),
-            ],
-          ),
             ),
           ),
-        ),
+          SettingsRow(
+            key: const ValueKey('settings-privacy-tile'),
+            icon: Icons.privacy_tip_outlined,
+            title: l10n.text('Privacy policy'),
+            subtitle: l10n.text('How your data and photos are protected'),
+            accent: SettingsSectionAccent.support,
+            onTap: () => _showInfoSheet(
+              title: l10n.text('Privacy policy'),
+              items: [
+                (
+                  icon: Icons.lock_person_outlined,
+                  heading: l10n.text('Your personal data'),
+                  body: l10n.text(
+                    'Your profile details, body measurements, and fitness goals are accessible only to you, your assigned trainer, and your gym staff as required to deliver your plans.',
+                  ),
+                ),
+                (
+                  icon: Icons.photo_camera_front_outlined,
+                  heading: l10n.text('Private progress photos'),
+                  body: l10n.text(
+                    'Progress photos are stored privately and visible only to you and your assigned trainer. The gym owner has no access, and only the two most recent photos are kept.',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
+    );
+
+    final footerLogoutAndVersion = _staggered(
+      5,
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            button: true,
+            label: l10n.text('Log out'),
+            child: OutlinedButton.icon(
+              key: const ValueKey('settings-logout-tile'),
+              onPressed: _isSigningOut ? null : _confirmSignOut,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: tokens.error,
+                minimumSize: const Size(double.infinity, 52),
+                side: BorderSide(
+                  color: tokens.error.withValues(alpha: 0.55),
+                  width: 1.25,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(tokens.radiusMd),
+                ),
+              ),
+              icon: _isSigningOut
+                  ? SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: tokens.error,
+                      ),
+                    )
+                  : Icon(Icons.logout_rounded, color: tokens.error),
+              label: Text(
+                l10n.text('Log out'),
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      color: tokens.error,
+                      fontWeight: FontWeight.w700,
+                    ),
+              ),
+            ),
+          ),
+          SizedBox(height: tokens.spacingMd),
+          Text(
+            'GymGenie · ${l10n.text('Version {version}', values: {'version': AppConstants.appVersion})}',
+            key: const ValueKey('settings-version-tile'),
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: tokens.onSurfaceMuted,
+                ),
+          ),
+        ],
+      ),
+    );
+
+    return GgScaffold(
+      title: l10n.text('Settings'),
+      constrainBody: false,
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final isWide = constraints.maxWidth >= _wideBreakpoint;
+          final horizontalPadding =
+              constraints.maxWidth >= 600 ? tokens.spacingLg : tokens.spacingMd;
+
+          return SingleChildScrollView(
+            padding: EdgeInsetsDirectional.fromSTEB(
+              horizontalPadding,
+              tokens.spacingMd,
+              horizontalPadding,
+              tokens.spacing2xl,
+            ),
+            child: Align(
+              alignment: AlignmentDirectional.topCenter,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: isWide ? 1120 : 600),
+                child: isWide
+                    ? Row(
+                        key: const ValueKey('settings-two-column-layout'),
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            flex: 4,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                heroWidget,
+                                if (completionWidget != null) ...[
+                                  SizedBox(height: tokens.spacingMd),
+                                  completionWidget,
+                                ],
+                              ],
+                            ),
+                          ),
+                          SizedBox(width: tokens.spacingLg),
+                          Expanded(
+                            flex: 6,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                accountSection,
+                                SizedBox(height: tokens.spacingLg),
+                                preferencesSection,
+                                SizedBox(height: tokens.spacingLg),
+                                supportSection,
+                                SizedBox(height: tokens.spacingXl),
+                                footerLogoutAndVersion,
+                              ],
+                            ),
+                          ),
+                        ],
+                      )
+                    : Column(
+                        key: const ValueKey('settings-single-column-layout'),
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          heroWidget,
+                          if (completionWidget != null) ...[
+                            SizedBox(height: tokens.spacingMd),
+                            completionWidget,
+                          ],
+                          SizedBox(height: tokens.spacingLg),
+                          accountSection,
+                          SizedBox(height: tokens.spacingLg),
+                          preferencesSection,
+                          SizedBox(height: tokens.spacingLg),
+                          supportSection,
+                          SizedBox(height: tokens.spacingXl),
+                          footerLogoutAndVersion,
+                        ],
+                      ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _LanguageOptionTile extends StatelessWidget {
+  const _LanguageOptionTile({
+    required this.icon,
+    required this.title,
+    required this.selected,
+    required this.accentColor,
+    required this.onTap,
+    super.key,
+  });
+
+  final IconData icon;
+  final String title;
+  final bool selected;
+  final Color accentColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    return ListTile(
+      minTileHeight: 52,
+      leading: Icon(
+        icon,
+        color: selected ? accentColor : tokens.onSurfaceMuted,
+      ),
+      title: Text(
+        title,
+        style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+              color: selected ? accentColor : tokens.onSurface,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            ),
+      ),
+      trailing: selected ? Icon(Icons.check_rounded, color: accentColor) : null,
+      onTap: onTap,
     );
   }
 }

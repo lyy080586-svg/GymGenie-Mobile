@@ -16,7 +16,8 @@ import 'package:gym_genie/features/exercises/presentation/pages/exercise_list_pa
 import 'package:gym_genie/features/home/presentation/widgets/role_app_shell.dart';
 import 'package:gym_genie/features/owner/presentation/pages/owner_overview_page.dart';
 import 'package:gym_genie/features/people/presentation/pages/people_page.dart';
-import 'package:gym_genie/features/settings/presentation/pages/edit_personal_data_page.dart';
+import 'package:gym_genie/features/settings/presentation/pages/change_password_page.dart';
+import 'package:gym_genie/features/settings/presentation/pages/profile_page.dart';
 import 'package:gym_genie/features/settings/presentation/pages/settings_page.dart';
 import 'package:gym_genie/features/splash/presentation/pages/splash_page.dart';
 import 'package:gym_genie/features/trainee/presentation/pages/trainee_foundation_page.dart';
@@ -146,6 +147,10 @@ GoRouter createAppGoRouter({
   required RouterRefreshNotifier refreshListenable,
   String initialLocation = AppRoutes.splash,
 }) {
+  // Ensure imperative `router.push(...)` calls (e.g. pushing `/settings` or
+  // `/settings/profile` from a shell tab) update the browser URL bar.
+  GoRouter.optionURLReflectsImperativeAPIs = true;
+
   return GoRouter(
     initialLocation: initialLocation,
     refreshListenable: refreshListenable,
@@ -220,8 +225,8 @@ GoRouter createAppGoRouter({
       if (location.startsWith('/trainee') && role != 'trainee') {
         return roleHome;
       }
-      if (location == AppRoutes.editPersonalData && role != 'trainee') {
-        return roleHome;
+      if (location == AppRoutes.editPersonalData) {
+        return AppRoutes.profile;
       }
 
       return null;
@@ -264,8 +269,16 @@ GoRouter createAppGoRouter({
         builder: (_, __) => const SettingsPage(),
       ),
       GoRoute(
+        path: AppRoutes.profile,
+        builder: (_, __) => const ProfilePage(),
+      ),
+      GoRoute(
+        path: AppRoutes.changePassword,
+        builder: (_, __) => const ChangePasswordPage(),
+      ),
+      GoRoute(
         path: AppRoutes.editPersonalData,
-        builder: (_, __) => const EditPersonalDataPage(),
+        redirect: (_, __) => AppRoutes.profile,
       ),
       GoRoute(
         path: AppRoutes.ownerChatDetail,

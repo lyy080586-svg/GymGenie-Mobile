@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:shimmer/shimmer.dart';
 
+import 'package:gym_genie/core/auth/session_cleanup.dart';
 import 'package:gym_genie/core/design_system/design_system.dart';
 import 'package:gym_genie/core/theme/app_theme.dart';
 import 'package:gym_genie/features/trainee/data/trainee_progress_photos_repository.dart';
@@ -601,7 +602,7 @@ class _PhotoSlotCard extends StatelessWidget {
   }
 }
 
-class _ProgressPhotoImage extends StatelessWidget {
+class _ProgressPhotoImage extends ConsumerWidget {
   const _ProgressPhotoImage({
     required this.photo,
     required this.imageOverride,
@@ -615,10 +616,16 @@ class _ProgressPhotoImage extends StatelessWidget {
   final int memCacheWidth;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final tokens = context.tokens;
     final l10n = context.l10n;
     final signedUrl = photo.signedUrl?.trim() ?? '';
+    final viewerId = watchSessionUserIdFromWidget(ref) ?? photo.traineeId;
+    final cacheKey = traineeProgressPhotoCacheKey(
+      viewerId: viewerId,
+      photoId: photo.id,
+      storagePath: photo.storagePath,
+    );
 
     Widget errorPlaceholder() => Container(
           color: tokens.surfaceVariant,
@@ -651,15 +658,18 @@ class _ProgressPhotoImage extends StatelessWidget {
 
     if (imageOverride != null) {
       return Image(
-        image: imageOverride!(signedUrl, photo.storagePath),
+        image: imageOverride!(signedUrl, cacheKey),
         fit: fit,
         errorBuilder: (_, __, ___) => errorPlaceholder(),
       );
     }
 
+    final cacheManager = ref.watch(progressPhotosCacheManagerProvider);
+
     return CachedNetworkImage(
       imageUrl: signedUrl,
-      cacheKey: photo.storagePath,
+      cacheKey: cacheKey,
+      cacheManager: cacheManager,
       memCacheWidth: memCacheWidth,
       fit: fit,
       placeholder: (_, __) => Shimmer.fromColors(

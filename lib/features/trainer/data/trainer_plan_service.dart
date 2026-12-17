@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:gym_genie/core/auth/session_cleanup.dart';
 import 'package:gym_genie/core/services/supabase_client_provider.dart';
 
 class TrainerPlanFailure implements Exception {
@@ -853,6 +854,7 @@ class TrainerPlanService {
       : '${value.year.toString().padLeft(4, '0')}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
 }
 
-final trainerPlanServiceProvider = Provider<TrainerPlanService>(
-  (ref) => TrainerPlanService(ref.watch(supabaseClientProvider)),
-);
+final trainerPlanServiceProvider = Provider<TrainerPlanService>((ref) {
+  watchSessionUserId(ref);
+  return TrainerPlanService(ref.watch(supabaseClientProvider));
+});

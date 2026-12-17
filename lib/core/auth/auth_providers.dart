@@ -11,6 +11,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
+import 'package:gym_genie/core/auth/session_cleanup.dart';
 import 'package:gym_genie/core/network/api_response.dart';
 import 'package:gym_genie/core/services/auth_service.dart';
 import 'package:gym_genie/core/services/supabase_client_provider.dart';
@@ -107,13 +108,37 @@ class AppAuthState {
 
 /// Manages authentication state and exposes actions for the UI.
 class AuthNotifier extends StateNotifier<AppAuthState> {
-  AuthNotifier(this._authService)
-      : super(const AppAuthState(status: AuthStatus.loading)) {
+  AuthNotifier(
+    this._authService, {
+    Future<void> Function()? onSessionCleared,
+  })  : _onSessionCleared = onSessionCleared,
+        super(const AppAuthState(status: AuthStatus.loading)) {
     _init();
   }
 
   final AuthService _authService;
+  final Future<void> Function()? _onSessionCleared;
   StreamSubscription<sb.AuthState>? _authSubscription;
+  bool _isSigningOut = false;
+
+  void _transitionState(AppAuthState next) {
+    final previous = state;
+    state = next;
+    if (_isSigningOut) return;
+
+    final prevId = previous.user?.id;
+    final nextId = next.user?.id;
+    final userChanged = prevId != nextId;
+    final becameUnauthenticated =
+        previous.status == AuthStatus.authenticated &&
+            next.status == AuthStatus.unauthenticated;
+    final isColdStartHydration =
+        previous.status == AuthStatus.loading && prevId == null;
+
+    if ((userChanged || becameUnauthenticated) && !isColdStartHydration) {
+      unawaited(_onSessionCleared?.call());
+    }
+  }
 
   /// Check for an existing session on startup.
   void _init() {
@@ -128,21 +153,26 @@ class AuthNotifier extends StateNotifier<AppAuthState> {
       state = const AppAuthState(status: AuthStatus.unauthenticated);
     }
 
-    // Listen for auth state changes, including password recovery deep links.
+    // Listen for auth state changes, including password recovery deep links
+    // and external session expiry / revocation.
     _authSubscription = _authService.authStateChanges.listen((event) {
       final session = event.session;
       if (session != null) {
         final isRecovery = event.event == sb.AuthChangeEvent.passwordRecovery ||
             (state.isPasswordRecovery &&
                 event.event != sb.AuthChangeEvent.signedIn);
-        state = AppAuthState(
-          status: AuthStatus.authenticated,
-          user: session.user,
-          session: session,
-          isPasswordRecovery: isRecovery,
+        _transitionState(
+          AppAuthState(
+            status: AuthStatus.authenticated,
+            user: session.user,
+            session: session,
+            isPasswordRecovery: isRecovery,
+          ),
         );
       } else {
-        state = const AppAuthState(status: AuthStatus.unauthenticated);
+        _transitionState(
+          const AppAuthState(status: AuthStatus.unauthenticated),
+        );
       }
     });
   }
@@ -170,23 +200,33 @@ class AuthNotifier extends StateNotifier<AppAuthState> {
     );
     switch (result) {
       case ApiSuccess(:final data):
-        state = AppAuthState(
-          status: AuthStatus.authenticated,
-          user: data,
-          session: _authService.currentSession,
+        _transitionState(
+          AppAuthState(
+            status: AuthStatus.authenticated,
+            user: data,
+            session: _authService.currentSession,
+          ),
         );
       case ApiFailure(:final exception):
-        state = AppAuthState(
-          status: AuthStatus.unauthenticated,
-          errorMessage: exception.message,
+        _transitionState(
+          AppAuthState(
+            status: AuthStatus.unauthenticated,
+            errorMessage: exception.message,
+          ),
         );
     }
   }
 
-  /// Sign out the current user.
+  /// Sign out the current user and purge all session-scoped caches/providers.
   Future<void> signOut() async {
-    await _authService.signOut();
-    state = const AppAuthState(status: AuthStatus.unauthenticated);
+    _isSigningOut = true;
+    try {
+      await _authService.signOut();
+    } finally {
+      state = const AppAuthState(status: AuthStatus.unauthenticated);
+      await _onSessionCleared?.call();
+      _isSigningOut = false;
+    }
   }
 
   /// Change password by securely verifying current password before updating.
@@ -259,6 +299,12 @@ class AuthNotifier extends StateNotifier<AppAuthState> {
 }
 
 /// Provides the [AuthNotifier] and its [AppAuthState].
+///
+/// Automatically clears all session-scoped providers and image caches on
+/// explicit sign-out, session expiry/revocation, or any user ID change.
 final authNotifierProvider = StateNotifierProvider<AuthNotifier, AppAuthState>(
-  (ref) => AuthNotifier(ref.watch(authServiceProvider)),
+  (ref) => AuthNotifier(
+    ref.watch(authServiceProvider),
+    onSessionCleared: () => clearSessionScopedState(ref.container),
+  ),
 );

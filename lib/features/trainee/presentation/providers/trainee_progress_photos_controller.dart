@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:gym_genie/core/auth/session_cleanup.dart';
 import 'package:gym_genie/features/trainee/data/trainee_progress_photos_repository.dart';
 import 'package:gym_genie/features/trainee/domain/progress_photo_models.dart';
 
@@ -155,8 +156,12 @@ class TraineeProgressPhotosController
   }
 }
 
-final traineeProgressPhotosControllerProvider = StateNotifierProvider<
-    TraineeProgressPhotosController, TraineeProgressPhotosState>((ref) {
-  final repository = ref.watch(traineeProgressPhotosRepositoryProvider);
-  return TraineeProgressPhotosController(repository);
-});
+final traineeProgressPhotosControllerProvider = StateNotifierProvider
+    .autoDispose<TraineeProgressPhotosController, TraineeProgressPhotosState>(
+  (ref) {
+    // Re-create with a fresh empty state whenever the active user changes.
+    watchSessionUserId(ref);
+    final repository = ref.watch(traineeProgressPhotosRepositoryProvider);
+    return TraineeProgressPhotosController(repository);
+  },
+);

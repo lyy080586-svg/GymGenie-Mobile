@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:gym_genie/core/auth/session_cleanup.dart';
 import 'package:gym_genie/core/services/supabase_client_provider.dart';
 
 /// Compile-time toggle for workout session persistence (`00022` v2 RPCs).
@@ -319,6 +320,7 @@ class _UninitializedWorkoutTrackingRemote implements WorkoutTrackingRemote {
 }
 
 final workoutTrackingRemoteProvider = Provider<WorkoutTrackingRemote>((ref) {
+  watchSessionUserId(ref);
   try {
     return SupabaseWorkoutTrackingRemote(ref.watch(supabaseClientProvider));
   } catch (_) {

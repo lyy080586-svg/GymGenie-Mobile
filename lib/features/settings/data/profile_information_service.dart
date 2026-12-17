@@ -1,4 +1,8 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'package:gym_genie/core/auth/session_cleanup.dart';
+import 'package:gym_genie/core/services/supabase_client_provider.dart';
 
 class ProfileInformationException implements Exception {
   const ProfileInformationException(this.message);
@@ -8,7 +12,18 @@ class ProfileInformationException implements Exception {
   String toString() => message;
 }
 
-class ProfileInformationService {
+/// Repository contract for updating the authenticated user's editable account
+/// fields (`full_name`, `phone`) on `public.profiles`.
+abstract class ProfileInformationRepository {
+  Future<Map<String, dynamic>> updateCurrentUser({
+    required String originalFullName,
+    required String originalPhone,
+    required String fullName,
+    required String phone,
+  });
+}
+
+class ProfileInformationService implements ProfileInformationRepository {
   const ProfileInformationService(this._client);
   final SupabaseClient _client;
 
@@ -35,6 +50,7 @@ class ProfileInformationService {
     return 'Enter a valid phone number.';
   }
 
+  @override
   Future<Map<String, dynamic>> updateCurrentUser({
     required String originalFullName,
     required String originalPhone,
@@ -85,3 +101,9 @@ class ProfileInformationService {
     }
   }
 }
+
+final profileInformationRepositoryProvider =
+    Provider<ProfileInformationRepository>((ref) {
+  watchSessionUserId(ref);
+  return ProfileInformationService(ref.watch(supabaseClientProvider));
+});

@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:gym_genie/core/auth/session_cleanup.dart';
 import 'package:gym_genie/core/services/supabase_client_provider.dart';
 import 'package:gym_genie/features/trainee/data/workout_tracking_remote.dart';
 import 'package:gym_genie/features/trainee/domain/workout_session_models.dart';
@@ -296,6 +297,7 @@ class SupabaseWorkoutSessionRepository implements WorkoutSessionRepository {
 final workoutSessionRepositoryProvider = Provider<WorkoutSessionRepository>((
   ref,
 ) {
+  watchSessionUserId(ref);
   final persistenceEnabled = ref.watch(workoutPersistenceEnabledProvider);
   if (!persistenceEnabled) {
     return const BackendBlockedWorkoutSessionRepository();

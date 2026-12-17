@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:gym_genie/core/auth/auth_providers.dart';
+import 'package:gym_genie/core/auth/session_cleanup.dart';
 import 'package:gym_genie/core/services/supabase_client_provider.dart';
 import 'package:gym_genie/core/utils/app_logger.dart';
 import 'package:gym_genie/features/trainee/data/workout_session_repository.dart';
@@ -8,8 +10,10 @@ import 'package:gym_genie/features/trainee/domain/workout_consistency_models.dar
 import 'package:gym_genie/features/trainee/domain/workout_session_models.dart';
 
 /// Selected period for the Home screen "My consistency" toggle.
-final consistencyPeriodProvider =
-    StateProvider<ConsistencyPeriod>((_) => ConsistencyPeriod.week);
+final consistencyPeriodProvider = StateProvider<ConsistencyPeriod>((ref) {
+  watchSessionUserId(ref);
+  return ConsistencyPeriod.week;
+});
 
 /// Contract for loading the trainee's workout consistency metrics.
 abstract interface class WorkoutConsistencyDataSource {
@@ -151,10 +155,15 @@ class SupabaseWorkoutConsistencyDataSource
 
 final workoutConsistencyDataSourceProvider =
     Provider<WorkoutConsistencyDataSource>((ref) {
+  final authUserId = watchSessionUserId(ref);
+  final authStatus = watchSessionAuthStatus(ref);
+  if (authStatus == AuthStatus.unauthenticated) {
+    return const UninitializedWorkoutConsistencyDataSource();
+  }
   try {
     final client = ref.watch(supabaseClientProvider);
-    final uid = client.auth.currentUser?.id;
-    if (uid == null || uid.trim().isEmpty) {
+    final uid = (authUserId ?? client.auth.currentUser?.id)?.trim();
+    if (uid == null || uid.isEmpty) {
       return const UninitializedWorkoutConsistencyDataSource();
     }
     final sessionRepo = ref.watch(workoutSessionRepositoryProvider);

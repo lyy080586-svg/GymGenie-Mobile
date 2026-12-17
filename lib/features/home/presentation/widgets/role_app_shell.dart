@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:gym_genie/core/auth/auth_providers.dart';
 import 'package:gym_genie/core/auth/profile_provider.dart';
+import 'package:gym_genie/core/auth/session_cleanup.dart';
 import 'package:gym_genie/core/design_system/design_system.dart';
 import 'package:gym_genie/core/router/app_router.dart';
 import 'package:gym_genie/core/theme/app_theme.dart';
@@ -13,8 +14,12 @@ import 'package:gym_genie/features/owner/data/owner_dashboard_service.dart';
 import 'package:gym_genie/features/people/presentation/pages/people_page.dart';
 import 'package:gym_genie/l10n/app_localizations.dart';
 
-/// Selected segment (`'trainee'` or `'trainer'`) on the Owner People tab.
-final ownerPeopleSegmentProvider = StateProvider<String>((ref) => 'trainee');
+/// Selected segment (`'trainee'` or `'trainer'`) on the Owner People tab,
+/// reset whenever the authenticated user changes.
+final ownerPeopleSegmentProvider = StateProvider<String>((ref) {
+  watchSessionUserId(ref);
+  return 'trainee';
+});
 
 class RoleTabSpec {
   const RoleTabSpec({

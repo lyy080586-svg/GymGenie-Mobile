@@ -8,6 +8,8 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:gym_genie/core/auth/profile_provider.dart';
+import 'package:gym_genie/core/auth/session_cleanup.dart';
 import 'package:gym_genie/core/errors/app_exceptions.dart' as app;
 import 'package:gym_genie/core/errors/exception_mapper.dart';
 import 'package:gym_genie/core/services/supabase_client_provider.dart';
@@ -382,8 +384,20 @@ class SupabaseTraineePersonalDataRepository
 }
 
 final traineePersonalDataRepositoryProvider =
-    Provider<TraineePersonalDataRepository>(
-  (ref) => SupabaseTraineePersonalDataRepository(
+    Provider<TraineePersonalDataRepository>((ref) {
+  watchSessionUserId(ref);
+  return SupabaseTraineePersonalDataRepository(
     ref.watch(supabaseClientProvider),
-  ),
-);
+  );
+});
+
+/// Loads the active trainee's body measurements & goal for Settings summary
+/// chips and profile hydration. Returns `null` immediately for non-trainees.
+final traineePersonalDataProvider =
+    FutureProvider<TraineePersonalData?>((ref) async {
+  watchSessionUserId(ref);
+  final profile = await ref.watch(currentProfileProvider.future);
+  if (profile['role'] != 'trainee') return null;
+  final repo = ref.watch(traineePersonalDataRepositoryProvider);
+  return repo.fetchCurrentTraineeData();
+});

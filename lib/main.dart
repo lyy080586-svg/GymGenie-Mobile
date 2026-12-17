@@ -40,6 +40,7 @@ Future<bool> _initializeCoreServices() async {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  GoRouter.optionURLReflectsImperativeAPIs = true;
 
   // Lock to portrait mode for a consistent mobile experience.
   await SystemChrome.setPreferredOrientations([

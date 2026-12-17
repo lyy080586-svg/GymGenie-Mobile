@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import 'package:gym_genie/core/auth/session_cleanup.dart';
 import 'package:gym_genie/core/design_system/design_system.dart';
 import 'package:gym_genie/core/router/app_router.dart';
 import 'package:gym_genie/core/services/supabase_client_provider.dart';
@@ -24,11 +25,12 @@ class SupabaseTrainerTodayDataSource implements TrainerTodayDataSource {
       _service.assignedTrainees();
 }
 
-final trainerTodayDataSourceProvider = Provider<TrainerTodayDataSource>(
-  (ref) => SupabaseTrainerTodayDataSource(
+final trainerTodayDataSourceProvider = Provider<TrainerTodayDataSource>((ref) {
+  watchSessionUserId(ref);
+  return SupabaseTrainerTodayDataSource(
     TrainerPlanService(ref.watch(supabaseClientProvider)),
-  ),
-);
+  );
+});
 
 /// Trainer sample screen for Phase 2 (`Today` tab).
 ///

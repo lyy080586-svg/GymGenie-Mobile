@@ -11,8 +11,9 @@ final chatRepositoryProvider = Provider<ChatRepository>((ref) {
 });
 
 final chatCurrentUserIdProvider = Provider<String?>((ref) {
-  final authUserId = ref.watch(
-    authNotifierProvider.select((state) => state.user?.id),
-  );
-  return authUserId ?? ref.watch(supabaseClientProvider).auth.currentUser?.id;
+  final authState = ref.watch(authNotifierProvider);
+  if (authState.status == AuthStatus.unauthenticated) {
+    return null;
+  }
+  return authState.user?.id ?? ref.watch(supabaseClientProvider).auth.currentUser?.id;
 });

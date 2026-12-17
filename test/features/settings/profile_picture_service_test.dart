@@ -125,6 +125,22 @@ void main() {
       expect(backend.events[3], startsWith('remove:$userId-'));
       expect(backend.events, isNot(contains('remove:$userId-old.jpg')));
     });
+
+    test('clears avatar_url before removing the owned storage object',
+        () async {
+      final backend = _FakeProfilePictureBackend();
+      final service = ProfilePictureService(backend);
+
+      await service.removeCurrentPhoto(
+        userId: userId,
+        previousAvatarUrl: oldUrl,
+      );
+
+      expect(backend.events, [
+        'clear:$userId',
+        'remove:$userId-old.jpg',
+      ]);
+    });
   });
 }
 
@@ -151,6 +167,13 @@ class _FakeProfilePictureBackend implements ProfilePictureBackend {
     if (updateError case final error?) throw error;
     avatarAfterUpdate = url;
     return url;
+  }
+
+  @override
+  Future<void> clearAvatarUrl(String userId) async {
+    events.add('clear:$userId');
+    if (updateError case final error?) throw error;
+    avatarAfterUpdate = null;
   }
 
   @override

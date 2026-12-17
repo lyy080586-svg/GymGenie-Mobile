@@ -13,9 +13,11 @@ import 'package:gym_genie/core/auth/profile_provider.dart';
 import 'package:gym_genie/core/errors/app_exceptions.dart' as app;
 import 'package:gym_genie/core/network/api_response.dart';
 import 'package:gym_genie/core/preferences/app_preferences.dart';
+import 'package:gym_genie/core/router/app_router.dart';
 import 'package:gym_genie/core/services/auth_service.dart';
 import 'package:gym_genie/core/services/supabase_client_provider.dart';
 import 'package:gym_genie/core/theme/app_theme.dart';
+import 'package:gym_genie/features/settings/presentation/pages/change_password_page.dart';
 import 'package:gym_genie/features/settings/presentation/pages/settings_page.dart';
 import 'package:gym_genie/l10n/app_localizations.dart';
 
@@ -95,9 +97,19 @@ void main() {
           AppLocalizations.delegate,
           ...GlobalMaterialLocalizations.delegates,
         ],
+        routes: {
+          AppRoutes.changePassword: (_) => const ChangePasswordPage(),
+        },
         home: const SettingsPage(),
       ),
     );
+  }
+
+  Future<void> openChangePassword(WidgetTester tester) async {
+    final tile = find.byKey(const ValueKey('settings-change-password-tile'));
+    await tester.ensureVisible(tile);
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
   }
 
   Future<void> fillAndSubmit(
@@ -114,7 +126,9 @@ void main() {
     await tester.enterText(fields.at(1), next);
     await tester.ensureVisible(fields.at(2));
     await tester.enterText(fields.at(2), confirm);
-    final submitButton = find.widgetWithText(ElevatedButton, submitLabel);
+    final submitButton =
+        find.byKey(const ValueKey('change-password-submit-button'));
+    expect(find.text(submitLabel), findsOneWidget);
     await tester.ensureVisible(submitButton);
     await tester.tap(submitButton);
     await tester.pumpAndSettle();
@@ -126,6 +140,7 @@ void main() {
       // English
       await tester.pumpWidget(buildSettings(locale: const Locale('en')));
       await tester.pumpAndSettle();
+      await openChangePassword(tester);
 
       await fillAndSubmit(
         tester,
@@ -141,6 +156,7 @@ void main() {
       // Arabic
       await tester.pumpWidget(buildSettings(locale: const Locale('ar')));
       await tester.pumpAndSettle();
+      await openChangePassword(tester);
 
       await fillAndSubmit(
         tester,
@@ -165,6 +181,7 @@ void main() {
         (tester) async {
       await tester.pumpWidget(buildSettings(locale: const Locale('ar')));
       await tester.pumpAndSettle();
+      await openChangePassword(tester);
 
       await fillAndSubmit(
         tester,
@@ -282,6 +299,7 @@ void main() {
 
           await tester.pumpWidget(buildSettings(locale: const Locale('en')));
           await tester.pumpAndSettle();
+          await openChangePassword(tester);
           await fillAndSubmit(
             tester,
             current: 'OldPassword1!',
@@ -292,6 +310,7 @@ void main() {
 
           await tester.pumpWidget(buildSettings(locale: const Locale('ar')));
           await tester.pumpAndSettle();
+          await openChangePassword(tester);
           await fillAndSubmit(
             tester,
             current: 'OldPassword1!',
@@ -317,6 +336,7 @@ void main() {
 
         await tester.pumpWidget(buildSettings(locale: const Locale('en')));
         await tester.pumpAndSettle();
+        await openChangePassword(tester);
 
         final fields = find.byType(TextFormField);
         await tester.ensureVisible(fields.at(0));
@@ -327,7 +347,7 @@ void main() {
         await tester.enterText(fields.at(2), 'NewPassword2!');
 
         final submitButton =
-            find.widgetWithText(ElevatedButton, 'Update Password');
+            find.byKey(const ValueKey('change-password-submit-button'));
         await tester.ensureVisible(submitButton);
         await tester.tap(submitButton);
         await tester.pump();
