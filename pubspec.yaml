@@ -2,7 +2,7 @@ name: gym_genie
 description: "GymGenie — A premium workout library app for browsing exercises by muscle group."
 publish_to: 'none'
 
-version: 1.0.0+1
+version: 1.0.0+2
 
 environment:
   sdk: ^3.5.3
